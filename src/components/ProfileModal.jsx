@@ -12,7 +12,7 @@ import Modal from './Modal';
 const EDITABLE = Object.keys(profileSchema);
 const SOURCE_LABEL = {
   loading: 'Cargando lista de países…',
-  api: 'Lista obtenida del servicio web REST Countries.',
+  api: 'Lista obtenida del servicio web del Banco Mundial.',
   cache: 'Sin conexión con el servicio: se usa la última lista guardada.',
   local: 'Sin conexión con el servicio: se usa una lista reducida.',
 };

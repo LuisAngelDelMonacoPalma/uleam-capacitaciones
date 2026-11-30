@@ -26,7 +26,7 @@ npm test          # pruebas unitarias de validaciones
 Se guardan en localStorage (`uleam_users`, `uleam_courses`, `uleam_enrollments`, `uleam_notifications`). Para reiniciar los datos, borre esas claves desde las herramientas del navegador.
 
 ## Servicio web
-El campo *País de residencia* del perfil carga su lista desde la API pública REST Countries (`src/services/countries.js`). Si el servicio no responde, usa la última lista guardada en el navegador o una lista local reducida, y el perfil indica cuál se está usando.
+El campo *País de residencia* del perfil carga su lista desde la API pública del Banco Mundial (`api.worldbank.org`, sin clave) (`src/services/countries.js`). Si el servicio no responde, usa la última lista guardada en el navegador o una lista local reducida, y el perfil indica cuál se está usando.
 
 ## Validaciones
 Todos los campos se validan en JavaScript (obligatorio sin solo espacios, longitud máxima, formato, teléfono de 10 dígitos, correo, fecha de nacimiento no futura, contraseña). El correo institucional y la cédula son de solo lectura y además se descartan al guardar.

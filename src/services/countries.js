@@ -1,8 +1,8 @@
-/* Servicio web: lista de países (REST Countries).
+/* Servicio web: lista de países (API pública del Banco Mundial, sin clave y con CORS habilitado).
    Se consulta al abrir el perfil. Si el servicio no responde, se usa la última lista guardada
    en el navegador y, en último caso, una lista local mínima, para que el formulario siempre funcione. */
 
-export const COUNTRIES_URL = 'https://restcountries.com/v3.1/all?fields=name,translations';
+export const COUNTRIES_URL = 'https://api.worldbank.org/v2/es/country?format=json&per_page=400';
 const CACHE_KEY = 'uleam_countries_cache';
 const TIMEOUT_MS = 6000;
 
@@ -13,11 +13,14 @@ export const FALLBACK_COUNTRIES = [
   'Uruguay', 'Venezuela',
 ];
 
-/* Convierte la respuesta del servicio en una lista de nombres en español, sin repetidos y ordenada. */
+/* La respuesta es [metadatos, [países...]]. Los agregados regionales ("Mundo", "América Latina"...)
+   vienen sin ciudad capital, por eso se descartan así. Devuelve nombres sin repetidos y ordenados. */
 export function parseCountries(data) {
-  if (!Array.isArray(data)) return [];
-  const names = data
-    .map((item) => item?.translations?.spa?.common || item?.name?.common)
+  const items = Array.isArray(data) ? data[1] : null;
+  if (!Array.isArray(items)) return [];
+  const names = items
+    .filter((item) => typeof item?.capitalCity === 'string' && item.capitalCity.trim() !== '')
+    .map((item) => item?.name)
     .filter((name) => typeof name === 'string' && name.trim() !== '')
     .map((name) => name.trim());
   return [...new Set(names)].sort((a, b) => a.localeCompare(b, 'es'));
