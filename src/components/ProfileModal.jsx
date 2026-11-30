@@ -1,6 +1,7 @@
 import { useApp } from '../context/AppContext';
 import { useToast } from '../context/ToastContext';
 import { GENDERS } from '../data/seed';
+import { useCountries } from '../hooks/useCountries';
 import { useForm } from '../hooks/useForm';
 import { getTodayISO } from '../utils/dates';
 import { profileSchema } from '../validation/schemas';
@@ -9,6 +10,12 @@ import Field, { inputClass } from './Field';
 import Modal from './Modal';
 
 const EDITABLE = Object.keys(profileSchema);
+const SOURCE_LABEL = {
+  loading: 'Cargando lista de países…',
+  api: 'Lista obtenida del servicio web REST Countries.',
+  cache: 'Sin conexión con el servicio: se usa la última lista guardada.',
+  local: 'Sin conexión con el servicio: se usa una lista reducida.',
+};
 const LOCKED_CLASS = 'bg-gray-100 text-gray-500 cursor-not-allowed';
 
 /* Perfil de usuario. El correo institucional y la cédula se muestran pero no se pueden modificar:
@@ -18,12 +25,17 @@ export default function ProfileModal({ userId, onClose }) {
   const { showToast } = useToast();
   const user = users.find((u) => u.id === userId);
 
+  const { countries, source } = useCountries();
   const form = useForm(
     Object.fromEntries(EDITABLE.map((name) => [name, user?.[name] ?? ''])),
     profileSchema,
   );
 
   if (!user) return null;
+
+  // El valor ya guardado siempre debe poder mostrarse, aunque no esté en la lista cargada
+  const current = form.values.country;
+  const countryOptions = current && !countries.includes(current) ? [current, ...countries] : countries;
 
   const handleSubmit = (event) => {
     event.preventDefault();
@@ -98,7 +110,17 @@ export default function ProfileModal({ userId, onClose }) {
             </Field>
 
             <Field {...fieldProps('country')}>
-              {(a11y) => <input type="text" {...a11y} {...bind('country')} className={inputClass(form.errors.country)} />}
+              {(a11y) => (
+                <>
+                  <select {...a11y} {...bind('country')} className={inputClass(form.errors.country, 'bg-white')}>
+                    <option value="">Seleccione...</option>
+                    {countryOptions.map((name) => (
+                      <option key={name} value={name}>{name}</option>
+                    ))}
+                  </select>
+                  <p data-testid="countries-source" className="text-[10px] text-gray-400 mt-0.5">{SOURCE_LABEL[source]}</p>
+                </>
+              )}
             </Field>
 
             <Field {...fieldProps('nationality')}>

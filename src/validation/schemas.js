@@ -76,8 +76,8 @@ export const profileSchema = {
   },
   country: {
     label: 'País de residencia',
-    rules: [required, lettersOnly, maxLength(50)],
-    hint: 'Debe contener letras, máximo 50 caracteres.',
+    rules: [required, maxLength(60)],
+    hint: 'Seleccione un país de la lista.',
     example: 'Ecuador',
   },
   nationality: {
