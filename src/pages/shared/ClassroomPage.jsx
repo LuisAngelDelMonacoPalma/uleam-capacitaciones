@@ -1,0 +1,215 @@
+import { useState } from 'react';
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
+import ParticipantsModal from '../../components/ParticipantsModal';
+import { useApp } from '../../context/AppContext';
+import { useToast } from '../../context/ToastContext';
+import { courseCover } from '../../utils/cover';
+import { calcProgress } from '../../utils/progress';
+import { homePathFor } from '../../utils/routes';
+import QuizModal from './QuizModal';
+
+const ITEM_ICON = { leccion: 'fa-video', recurso: 'fa-file-arrow-down', evaluacion: 'fa-list-check' };
+
+// Cada curso abre con su propio estado (módulos desplegados y primera lección activa)
+export default function ClassroomPage() {
+  const { courseId } = useParams();
+  return <Classroom key={courseId} courseId={courseId} />;
+}
+
+function Classroom({ courseId }) {
+  const { currentUser, getCourse, getEnrollment, completeItem, recordQuizScore } = useApp();
+  const { showToast } = useToast();
+  const navigate = useNavigate();
+
+  const course = getCourse(courseId);
+  const isStudent = currentUser.role === 'estudiante';
+  const enrollment = isStudent ? getEnrollment(currentUser.id, courseId) : null;
+
+  const firstItem = course?.modules.find((module) => module.items.length > 0)?.items[0] ?? null;
+  const [activeItemId, setActiveItemId] = useState(firstItem?.id ?? null);
+  const [collapsed, setCollapsed] = useState({}); // { [moduleId]: true } = módulo recogido
+  const [showParticipants, setShowParticipants] = useState(false);
+  const [showQuiz, setShowQuiz] = useState(false);
+
+  // Sin curso, o estudiante no inscrito: vuelve a su pantalla de inicio
+  if (!course || (isStudent && !enrollment)) return <Navigate to={homePathFor(currentUser.role)} replace />;
+
+  const done = enrollment?.completedLessons ?? [];
+  const progress = calcProgress(course, enrollment);
+  const activeItem = course.modules.flatMap((module) => module.items).find((item) => item.id === activeItemId) ?? null;
+  const activeDone = activeItem ? done.includes(activeItem.id) : false;
+
+  const toggleModule = (moduleId) => setCollapsed((prev) => ({ ...prev, [moduleId]: !prev[moduleId] }));
+
+  const handleQuizFinish = (score) => {
+    if (!isStudent || !activeItem) return;
+    recordQuizScore(course.id, activeItem.id, score);
+    completeItem(course.id, activeItem.id);
+  };
+
+  return (
+    <section className="space-y-6">
+      <div className="flex items-center space-x-2 text-xs font-semibold text-gray-500">
+        <Link to={homePathFor(currentUser.role)} className="hover:text-uleam-red">Inicio</Link>
+        <span>/</span>
+        <span className="text-gray-800">{course.title}</span>
+      </div>
+
+      {/* Encabezado del curso */}
+      <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200 flex flex-col md:flex-row gap-6">
+        <div className="w-full md:w-1/3 bg-gray-100 rounded-lg overflow-hidden border relative h-48 flex items-center justify-center">
+          <img src={courseCover(course)} alt={`Portada del curso ${course.title}`} className="w-full h-full object-cover" />
+        </div>
+        <div className="flex-1 space-y-3">
+          <div className="flex justify-between items-start gap-3">
+            <h2 className="text-2xl font-bold text-uleam-red">{course.title}</h2>
+            {!isStudent && (
+              <div className="flex gap-2 shrink-0">
+                <button type="button" onClick={() => setShowParticipants(true)} className="bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-1.5 rounded-lg text-xs font-bold border">
+                  <i className="fa-solid fa-users mr-1"></i> Ver participantes
+                </button>
+                <button type="button" onClick={() => navigate(`/editor/${course.id}`)} className="bg-uleam-red text-white px-3 py-1.5 rounded-lg text-xs font-bold shadow">
+                  <i className="fa-solid fa-pen"></i> Editar
+                </button>
+              </div>
+            )}
+          </div>
+          <p className="text-sm text-gray-600">{course.description}</p>
+          <div className="flex flex-wrap gap-4 text-xs font-medium text-gray-500 pt-2 border-t">
+            <div><strong className="text-gray-700">Categoría:</strong> {course.category}</div>
+            <div><strong className="text-gray-700">Docente:</strong> {course.instructorName || 'Docente'}</div>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Contenido activo */}
+        <div className="lg:col-span-2 space-y-4">
+          <div className="bg-black rounded-xl overflow-hidden shadow border border-gray-800 h-80 sm:h-96 flex flex-col justify-center items-center relative">
+            <div className="text-center p-6 text-white w-full">
+              {!activeItem && (
+                <>
+                  <i className="fa-solid fa-circle-play text-6xl text-uleam-red mb-4 animate-pulse"></i>
+                  <h3 className="text-lg font-bold">Selecciona una lección</h3>
+                  <p className="text-xs text-gray-400 mt-1">El contenido en video se mostrará en esta área</p>
+                </>
+              )}
+              {activeItem?.type === 'leccion' && (
+                <>
+                  <i className="fa-solid fa-circle-play text-6xl text-uleam-red mb-4 animate-pulse"></i>
+                  <h3 className="text-lg font-bold">{activeItem.title}</h3>
+                  <p className="text-xs text-gray-400 mt-1">Reproduciendo clase en video de la ULEAM...</p>
+                </>
+              )}
+              {activeItem?.type === 'recurso' && (
+                <>
+                  <i className="fa-solid fa-file-arrow-down text-6xl text-blue-500 mb-4"></i>
+                  <h3 className="text-lg font-bold">{activeItem.title}</h3>
+                  <p className="text-xs text-gray-400 mt-1 mb-4">Recurso descargable adjunto por el docente.</p>
+                  <button type="button" onClick={() => showToast('Descargando archivo adjunto del curso...', 'info')} className="bg-uleam-red text-white text-xs px-4 py-2 rounded font-bold shadow">
+                    <i className="fa-solid fa-download mr-1"></i> Descargar archivo
+                  </button>
+                </>
+              )}
+              {activeItem?.type === 'evaluacion' && (
+                <>
+                  <i className="fa-solid fa-clipboard-question text-6xl text-uleam-green mb-4"></i>
+                  <h3 className="text-lg font-bold">{activeItem.title}</h3>
+                  <p className="text-xs text-gray-400 mt-1 mb-4">Cuestionario de evaluación del módulo.</p>
+                  <button type="button" onClick={() => setShowQuiz(true)} className="bg-uleam-green hover:bg-uleam-greenHover text-white text-xs px-5 py-2.5 rounded-lg font-bold shadow">
+                    <i className="fa-solid fa-pen-to-square mr-1"></i> Realizar evaluación
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className="bg-white p-4 rounded-xl shadow-sm border flex justify-between items-center gap-3">
+            <span className="font-bold text-sm text-gray-800">{activeItem?.title ?? 'Lección activa'}</span>
+            <button
+              type="button"
+              disabled={!isStudent || !activeItem || activeDone}
+              onClick={() => completeItem(course.id, activeItem.id)}
+              title={isStudent ? undefined : 'Solo disponible para estudiantes inscritos'}
+              className="bg-uleam-green hover:bg-uleam-greenHover disabled:opacity-50 disabled:cursor-not-allowed text-white px-4 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-2 shrink-0"
+            >
+              <i className="fa-solid fa-check"></i> {activeDone ? 'Completada' : 'Marcar como completada'}
+            </button>
+          </div>
+        </div>
+
+        {/* Módulos y avance */}
+        <div className="space-y-4">
+          <h3 className="text-md font-bold text-gray-800 flex items-center justify-between">
+            <span>Contenido del curso</span>
+            <span className="text-xs bg-gray-100 text-gray-600 px-2 py-1 rounded border" aria-label={`Avance ${progress}%`}>{progress}%</span>
+          </h3>
+
+          <div className="space-y-3 max-h-[500px] overflow-y-auto pr-1">
+            {course.modules.length === 0 && <p className="text-xs text-gray-400 italic">Este curso aún no tiene módulos.</p>}
+            {course.modules.map((module) => {
+              const isCollapsed = Boolean(collapsed[module.id]);
+              return (
+                <div key={module.id} className="border rounded-lg overflow-hidden bg-white shadow-sm">
+                  <button
+                    type="button"
+                    onClick={() => toggleModule(module.id)}
+                    aria-expanded={!isCollapsed}
+                    className="w-full bg-gray-100 hover:bg-gray-200 p-3 font-bold text-xs text-gray-800 flex justify-between items-center text-left select-none"
+                  >
+                    <span>{module.title}</span>
+                    <i className={`fa-solid fa-chevron-down text-gray-400 transition-transform ${isCollapsed ? '' : 'rotate-180'}`}></i>
+                  </button>
+                  {!isCollapsed && (
+                    <div className="divide-y">
+                      {module.items.length === 0 && <p className="p-2 text-[11px] text-gray-400 italic">Módulo sin elementos</p>}
+                      {module.items.map((item) => (
+                        <button
+                          type="button"
+                          key={item.id}
+                          onClick={() => setActiveItemId(item.id)}
+                          className={`w-full p-2.5 text-xs font-medium flex items-center justify-between hover:bg-gray-50 border-t text-left ${activeItemId === item.id ? 'bg-red-50 text-uleam-red font-bold' : 'text-gray-700'}`}
+                        >
+                          <span className="flex items-center space-x-2">
+                            <i className={`fa-solid ${ITEM_ICON[item.type] ?? 'fa-video'} opacity-70`}></i>
+                            <span>{item.title}</span>
+                          </span>
+                          {done.includes(item.id) ? <i className="fa-solid fa-circle-check text-green-600"></i> : <i className="fa-regular fa-circle text-gray-300"></i>}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {isStudent && progress === 100 && (
+            <div className="bg-green-50 border border-green-200 p-4 rounded-xl text-center space-y-2">
+              <i className="fa-solid fa-award text-3xl text-green-600"></i>
+              <h4 className="font-bold text-sm text-green-900">¡Felicitaciones! Has completado este curso.</h4>
+              <button
+                type="button"
+                onClick={() => showToast(`Emitiendo Certificado ULEAM para ${currentUser.name} por completar el curso "${course.title}".`, 'info')}
+                className="bg-uleam-red hover:bg-uleam-redHover text-white font-bold px-4 py-2 rounded-lg text-xs w-full shadow transition"
+              >
+                <i className="fa-solid fa-file-pdf mr-1"></i> Descargar certificado
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {showParticipants && <ParticipantsModal course={course} onClose={() => setShowParticipants(false)} />}
+      {showQuiz && activeItem?.type === 'evaluacion' && (
+        <QuizModal
+          key={activeItem.id}
+          item={activeItem}
+          bestScore={enrollment?.scores?.[activeItem.id] ?? null}
+          onFinish={handleQuizFinish}
+          onClose={() => setShowQuiz(false)}
+        />
+      )}
+    </section>
+  );
+}

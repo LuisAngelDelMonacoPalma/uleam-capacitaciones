@@ -1,0 +1,4 @@
+// Identificador corto y único para elementos nuevos (cursos, módulos, contenidos, notificaciones)
+export function uid(prefix) {
+  return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
