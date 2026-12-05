@@ -22,6 +22,12 @@ import {
 
 export const DEMO_RECOVERY_CODE = '123456';
 
+export const USER_ROLES = [
+  { value: 'estudiante', label: 'Estudiante' },
+  { value: 'instructor', label: 'Instructor' },
+  { value: 'admin', label: 'Administrador' },
+];
+
 export const loginSchema = {
   email: {
     label: 'Correo institucional',
@@ -34,6 +40,15 @@ export const loginSchema = {
     rules: [required],
     hint: 'No puede estar vacía.',
     example: '',
+  },
+};
+
+export const recoveryEmailSchema = {
+  email: {
+    label: 'Correo institucional',
+    rules: [required, email, maxLength(60)],
+    hint: 'Ingresa el correo con el que está registrada tu cuenta.',
+    example: 'ejemplo@uleam.edu.ec',
   },
 };
 
@@ -149,4 +164,32 @@ export const contentItemSchema = {
     hint: 'Máximo 80 caracteres.',
     example: 'Lección 1 - Variables',
   },
+};
+
+export const createUserSchema = {
+  email: {
+    label: 'Correo institucional',
+    rules: [required, email, maxLength(60)],
+    hint: 'Será el usuario de acceso a la plataforma.',
+    example: 'usuario@uleam.edu.ec',
+  },
+  password: {
+    label: 'Contraseña inicial',
+    rules: [required, noSpaces, minLength(8), maxLength(64)],
+    hint: 'Entre 8 y 64 caracteres, sin espacios.',
+    example: '',
+  },
+  role: {
+    label: 'Rol en la plataforma',
+    rules: [required, oneOf(USER_ROLES.map((r) => r.value))],
+    hint: 'Define los permisos del usuario.',
+    example: 'Estudiante',
+  },
+  dni: {
+    label: 'Cédula',
+    rules: [required, digits(10)],
+    hint: 'Debe contener solo números, 10 dígitos.',
+    example: '1314745769',
+  },
+  ...profileSchema,
 };

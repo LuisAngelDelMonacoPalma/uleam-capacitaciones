@@ -1,8 +1,18 @@
 import { useApp } from '../context/AppContext';
+import { useToast } from '../context/ToastContext';
 import Modal from './Modal';
 
 export default function NotificationsPanel({ onClose }) {
   const { notifications, clearNotifications } = useApp();
+  const { showToast } = useToast();
+
+  const handleClear = async () => {
+    try {
+      await clearNotifications();
+    } catch (error) {
+      showToast(error?.message || 'No se pudieron limpiar las notificaciones.', 'error');
+    }
+  };
 
   return (
     <Modal onClose={onClose} variant="drawer" labelledBy="notifications-title">
@@ -29,7 +39,7 @@ export default function NotificationsPanel({ onClose }) {
             )}
           </div>
         </div>
-        <button type="button" onClick={clearNotifications} className="w-full text-center text-xs text-gray-500 hover:underline pt-4 border-t">
+        <button type="button" onClick={handleClear} className="w-full text-center text-xs text-gray-500 hover:underline pt-4 border-t">
           Limpiar notificaciones
         </button>
       </div>

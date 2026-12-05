@@ -8,6 +8,12 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Mantiene el espacio de la barra de desplazamiento fijo para evitar desplazamientos horizontales de la página */
+html {
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+}
+
 /* Estilos personalizados y scrollbar (extraídos del prototipo original) */
 ::-webkit-scrollbar {
   width: 6px;

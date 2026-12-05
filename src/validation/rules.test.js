@@ -13,7 +13,7 @@ import {
   validDate,
   validateForm,
 } from './rules';
-import { contentItemSchema, courseSchema, loginSchema, newPasswordSchema, profileSchema } from './schemas';
+import { contentItemSchema, courseSchema, createUserSchema, loginSchema, newPasswordSchema, profileSchema, recoveryEmailSchema } from './schemas';
 
 const addDays = (days) => {
   const d = new Date();
@@ -138,5 +138,21 @@ describe('esquemas', () => {
   it('el título de un contenido no puede estar en blanco', () => {
     expect(validateForm({ title: '   ' }, contentItemSchema)).toHaveProperty('title');
     expect(validateForm({ title: 'Recurso 1: Guía_Sintaxis.pdf' }, contentItemSchema)).toEqual({});
+  });
+
+  it('el esquema de creación de usuario valida correo, contraseña, rol y cédula', () => {
+    const valid = {
+      ...DEFAULT_USERS[0],
+      password: 'Password123',
+    };
+    expect(validateForm(valid, createUserSchema)).toEqual({});
+    expect(validateForm({ ...valid, role: 'superadmin' }, createUserSchema)).toHaveProperty('role');
+    expect(validateForm({ ...valid, dni: '123' }, createUserSchema)).toHaveProperty('dni');
+    expect(validateForm({ ...valid, password: 'corta' }, createUserSchema)).toHaveProperty('password');
+  });
+
+  it('el esquema de recuperación por correo exige un correo válido', () => {
+    expect(validateForm({ email: 'invalido' }, recoveryEmailSchema)).toHaveProperty('email');
+    expect(validateForm({ email: 'docente@uleam.edu.ec' }, recoveryEmailSchema)).toEqual({});
   });
 });

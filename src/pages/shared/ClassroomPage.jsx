@@ -6,9 +6,82 @@ import { useToast } from '../../context/ToastContext';
 import { courseCover } from '../../utils/cover';
 import { calcProgress } from '../../utils/progress';
 import { homePathFor } from '../../utils/routes';
+import { formatFileSize, getResourceMeta } from '../../validation/files';
 import QuizModal from './QuizModal';
 
 const ITEM_ICON = { leccion: 'fa-video', recurso: 'fa-file-arrow-down', evaluacion: 'fa-list-check' };
+
+function ResourceViewer({ item }) {
+  const meta = getResourceMeta(item);
+
+  if (meta.isLink && item.externalUrl) {
+    return (
+      <>
+        <i className="fa-solid fa-link text-5xl text-blue-400 mb-3"></i>
+        <h3 className="text-lg font-bold">{item.title}</h3>
+        <p className="text-xs text-gray-300 mt-1 mb-4 max-w-md mx-auto break-all">{item.externalUrl}</p>
+        <a
+          href={item.externalUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-2 bg-uleam-red hover:bg-uleam-redHover text-white text-xs px-5 py-2.5 rounded-lg font-bold shadow"
+        >
+          <i className="fa-solid fa-arrow-up-right-from-square"></i> Abrir enlace externo
+        </a>
+      </>
+    );
+  }
+
+  if (item.fileUrl) {
+    return (
+      <>
+        {meta.isImage ? (
+          <img
+            src={item.fileUrl}
+            alt={item.title}
+            className="max-h-48 mx-auto rounded-lg border border-gray-700 object-contain mb-3 bg-gray-900"
+          />
+        ) : (
+          <i className={`fa-solid ${meta.icon} text-5xl text-blue-400 mb-3`}></i>
+        )}
+        <h3 className="text-lg font-bold">{item.title}</h3>
+        <p className="text-xs text-gray-400 mt-1 mb-4">
+          {meta.label}: {item.fileName || 'Archivo adjunto'}
+          {item.fileSize ? ` · ${formatFileSize(item.fileSize)}` : ''}
+        </p>
+        <div className="flex flex-wrap justify-center gap-2">
+          {(meta.isPdf || meta.isImage) && (
+            <a
+              href={item.fileUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 bg-gray-700 hover:bg-gray-600 text-white text-xs px-4 py-2 rounded font-bold shadow"
+            >
+              <i className="fa-solid fa-eye"></i> {meta.isPdf ? 'Ver PDF' : 'Ver imagen'}
+            </a>
+          )}
+          <a
+            href={item.fileUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            download={item.fileName || true}
+            className="inline-flex items-center gap-1.5 bg-uleam-red hover:bg-uleam-redHover text-white text-xs px-4 py-2 rounded font-bold shadow"
+          >
+            <i className="fa-solid fa-download"></i> Descargar archivo
+          </a>
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <i className="fa-solid fa-file-arrow-down text-6xl text-blue-500 mb-4"></i>
+      <h3 className="text-lg font-bold">{item.title}</h3>
+      <p className="text-xs text-gray-400 mt-1">Este recurso aún no tiene un archivo o enlace adjunto.</p>
+    </>
+  );
+}
 
 // Cada curso abre con su propio estado (módulos desplegados y primera lección activa)
 export default function ClassroomPage() {
@@ -41,10 +114,23 @@ function Classroom({ courseId }) {
 
   const toggleModule = (moduleId) => setCollapsed((prev) => ({ ...prev, [moduleId]: !prev[moduleId] }));
 
-  const handleQuizFinish = (score) => {
+  const handleCompleteItem = async () => {
+    if (!activeItem) return;
+    try {
+      await completeItem(course.id, activeItem.id);
+    } catch (error) {
+      showToast(error?.message || 'No se pudo guardar tu avance.', 'error');
+    }
+  };
+
+  const handleQuizFinish = async (score) => {
     if (!isStudent || !activeItem) return;
-    recordQuizScore(course.id, activeItem.id, score);
-    completeItem(course.id, activeItem.id);
+    try {
+      await recordQuizScore(course.id, activeItem.id, score);
+      await completeItem(course.id, activeItem.id);
+    } catch (error) {
+      showToast(error?.message || 'No se pudo registrar la calificación.', 'error');
+    }
   };
 
   return (
@@ -85,43 +171,50 @@ function Classroom({ courseId }) {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Contenido activo */}
         <div className="lg:col-span-2 space-y-4">
-          <div className="bg-black rounded-xl overflow-hidden shadow border border-gray-800 h-80 sm:h-96 flex flex-col justify-center items-center relative">
-            <div className="text-center p-6 text-white w-full">
-              {!activeItem && (
-                <>
-                  <i className="fa-solid fa-circle-play text-6xl text-uleam-red mb-4 animate-pulse"></i>
-                  <h3 className="text-lg font-bold">Selecciona una lección</h3>
-                  <p className="text-xs text-gray-400 mt-1">El contenido en video se mostrará en esta área</p>
-                </>
-              )}
-              {activeItem?.type === 'leccion' && (
-                <>
-                  <i className="fa-solid fa-circle-play text-6xl text-uleam-red mb-4 animate-pulse"></i>
+          <div className="bg-black rounded-xl overflow-hidden shadow border border-gray-800 min-h-[20rem] sm:min-h-[24rem] flex flex-col justify-center items-center relative">
+            {!activeItem && (
+              <div className="text-center p-6 text-white w-full">
+                <i className="fa-solid fa-circle-play text-6xl text-uleam-red mb-4 animate-pulse"></i>
+                <h3 className="text-lg font-bold">Selecciona una lección</h3>
+                <p className="text-xs text-gray-400 mt-1">El contenido del curso se mostrará en esta área</p>
+              </div>
+            )}
+
+            {activeItem?.type === 'leccion' && (
+              activeItem.videoUrl ? (
+                <video
+                  key={activeItem.id}
+                  controls
+                  className="w-full h-full max-h-[28rem] bg-black"
+                >
+                  <source src={activeItem.videoUrl} type={activeItem.mimeType || 'video/mp4'} />
+                  Tu navegador no soporta la reproducción de video.
+                </video>
+              ) : (
+                <div className="text-center p-6 text-white w-full">
+                  <i className="fa-solid fa-video-slash text-5xl text-uleam-red mb-4"></i>
                   <h3 className="text-lg font-bold">{activeItem.title}</h3>
-                  <p className="text-xs text-gray-400 mt-1">Reproduciendo clase en video de la ULEAM...</p>
-                </>
-              )}
-              {activeItem?.type === 'recurso' && (
-                <>
-                  <i className="fa-solid fa-file-arrow-down text-6xl text-blue-500 mb-4"></i>
-                  <h3 className="text-lg font-bold">{activeItem.title}</h3>
-                  <p className="text-xs text-gray-400 mt-1 mb-4">Recurso descargable adjunto por el docente.</p>
-                  <button type="button" onClick={() => showToast('Descargando archivo adjunto del curso...', 'info')} className="bg-uleam-red text-white text-xs px-4 py-2 rounded font-bold shadow">
-                    <i className="fa-solid fa-download mr-1"></i> Descargar archivo
-                  </button>
-                </>
-              )}
-              {activeItem?.type === 'evaluacion' && (
-                <>
-                  <i className="fa-solid fa-clipboard-question text-6xl text-uleam-green mb-4"></i>
-                  <h3 className="text-lg font-bold">{activeItem.title}</h3>
-                  <p className="text-xs text-gray-400 mt-1 mb-4">Cuestionario de evaluación del módulo.</p>
-                  <button type="button" onClick={() => setShowQuiz(true)} className="bg-uleam-green hover:bg-uleam-greenHover text-white text-xs px-5 py-2.5 rounded-lg font-bold shadow">
-                    <i className="fa-solid fa-pen-to-square mr-1"></i> Realizar evaluación
-                  </button>
-                </>
-              )}
-            </div>
+                  <p className="text-xs text-gray-400 mt-1">Esta lección aún no tiene un video cargado.</p>
+                </div>
+              )
+            )}
+
+            {activeItem?.type === 'recurso' && (
+              <div className="text-center p-6 text-white w-full">
+                <ResourceViewer item={activeItem} />
+              </div>
+            )}
+
+            {activeItem?.type === 'evaluacion' && (
+              <div className="text-center p-6 text-white w-full">
+                <i className="fa-solid fa-clipboard-question text-6xl text-uleam-green mb-4"></i>
+                <h3 className="text-lg font-bold">{activeItem.title}</h3>
+                <p className="text-xs text-gray-400 mt-1 mb-4">Cuestionario de evaluación del módulo.</p>
+                <button type="button" onClick={() => setShowQuiz(true)} className="bg-uleam-green hover:bg-uleam-greenHover text-white text-xs px-5 py-2.5 rounded-lg font-bold shadow">
+                  <i className="fa-solid fa-pen-to-square mr-1"></i> Realizar evaluación
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="bg-white p-4 rounded-xl shadow-sm border flex justify-between items-center gap-3">
@@ -129,7 +222,7 @@ function Classroom({ courseId }) {
             <button
               type="button"
               disabled={!isStudent || !activeItem || activeDone}
-              onClick={() => completeItem(course.id, activeItem.id)}
+              onClick={handleCompleteItem}
               title={isStudent ? undefined : 'Solo disponible para estudiantes inscritos'}
               className="bg-uleam-green hover:bg-uleam-greenHover disabled:opacity-50 disabled:cursor-not-allowed text-white px-4 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-2 shrink-0"
             >

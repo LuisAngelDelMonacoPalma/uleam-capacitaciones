@@ -5,9 +5,11 @@ import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { CATEGORIES, DEFAULT_COVER } from '../../data/seed';
 import { useForm } from '../../hooks/useForm';
+import { removeCourseFile, RESOURCES_BUCKET, VIDEOS_BUCKET } from '../../services/supabaseStorage';
 import { courseCover } from '../../utils/cover';
 import { uid } from '../../utils/ids';
 import { homePathFor } from '../../utils/routes';
+import { formatFileSize, getResourceMeta } from '../../validation/files';
 import { validateField } from '../../validation/rules';
 import { courseSchema, moduleTitleSchema } from '../../validation/schemas';
 import AddContentModal from './AddContentModal';
@@ -26,6 +28,44 @@ const newCourse = (user) => ({
   pendingAction: null,
   modules: [],
 });
+
+function cleanupItemFile(item) {
+  if (!item?.filePath) return;
+  const bucket = item.type === 'leccion' ? VIDEOS_BUCKET : RESOURCES_BUCKET;
+  removeCourseFile(bucket, item.filePath);
+}
+
+function ItemBadge({ item }) {
+  if (item.type === 'leccion') {
+    if (!item.videoUrl) return <span className="text-[11px] text-gray-400">Sin video</span>;
+    return (
+      <span className="text-[11px] text-gray-500 flex items-center gap-1">
+        <i className="fa-solid fa-film text-uleam-red"></i>
+        {item.fileName || 'Video'} {item.fileSize ? `(${formatFileSize(item.fileSize)})` : ''}
+      </span>
+    );
+  }
+  if (item.type === 'recurso') {
+    const meta = getResourceMeta(item);
+    if (meta.isLink) {
+      return (
+        <span className="text-[11px] text-blue-600 flex items-center gap-1 truncate max-w-xs">
+          <i className={`fa-solid ${meta.icon}`}></i> Enlace: {item.externalUrl}
+        </span>
+      );
+    }
+    if (item.fileUrl) {
+      return (
+        <span className="text-[11px] text-gray-500 flex items-center gap-1">
+          <i className={`fa-solid ${meta.icon} text-blue-600`}></i>
+          {meta.label}: {item.fileName || 'Archivo'} {item.fileSize ? `(${formatFileSize(item.fileSize)})` : ''}
+        </span>
+      );
+    }
+    return <span className="text-[11px] text-gray-400">Sin adjunto</span>;
+  }
+  return <span className="text-[11px] text-uleam-green">Cuestionario</span>;
+}
 
 // Cada curso (o curso nuevo) abre con su propio estado de edición
 export default function CourseEditorPage() {
@@ -47,7 +87,8 @@ function CourseEditor({ courseId }) {
   const [instructorId, setInstructorId] = useState(draft.instructorId);
   const [modules, setModules] = useState(draft.modules);
   const [moduleErrors, setModuleErrors] = useState({});
-  const [addingToModule, setAddingToModule] = useState(null);
+  const [modalState, setModalState] = useState(null); // { moduleId, item: object | null }
+  const [saving, setSaving] = useState(false);
 
   const home = homePathFor(currentUser.role);
   const notAllowed = existing && !isAdmin && existing.instructorId !== currentUser.id;
@@ -62,15 +103,33 @@ function CourseEditor({ courseId }) {
     setModuleErrors((prev) => ({ ...prev, [moduleId]: validateField(title, moduleTitleSchema.title) }));
   };
 
-  const removeModule = (moduleId) => setModules((prev) => prev.filter((m) => m.id !== moduleId));
-
-  const addItem = (type, title) => {
-    setModules((prev) => prev.map((m) => (m.id === addingToModule ? { ...m, items: [...m.items, { id: uid('i'), type, title }] } : m)));
-    setAddingToModule(null);
+  const removeModule = (moduleId) => {
+    const target = modules.find((m) => m.id === moduleId);
+    target?.items.forEach(cleanupItemFile);
+    setModules((prev) => prev.filter((m) => m.id !== moduleId));
   };
 
-  const removeItem = (moduleId, itemId) =>
+  const saveContentItem = (savedItem) => {
+    if (!modalState) return;
+    const { moduleId, item: editingItem } = modalState;
+    setModules((prev) =>
+      prev.map((m) => {
+        if (m.id !== moduleId) return m;
+        const nextItems = editingItem
+          ? m.items.map((i) => (i.id === editingItem.id ? savedItem : i))
+          : [...m.items, savedItem];
+        return { ...m, items: nextItems };
+      }),
+    );
+    setModalState(null);
+  };
+
+  const removeItem = (moduleId, itemId) => {
+    const targetModule = modules.find((m) => m.id === moduleId);
+    const targetItem = targetModule?.items.find((i) => i.id === itemId);
+    cleanupItemFile(targetItem);
     setModules((prev) => prev.map((m) => (m.id === moduleId ? { ...m, items: m.items.filter((i) => i.id !== itemId) } : m)));
+  };
 
   /* ---------- Validación y guardado ---------- */
   const validateEditor = () => {
@@ -107,31 +166,52 @@ function CourseEditor({ courseId }) {
     };
   };
 
-  const saveDraft = () => {
+  const saveDraft = async () => {
     if (!validateEditor()) return;
-    saveCourse(buildCourse({ status: 'BORRADOR', pendingAction: null }));
-    showToast('Curso guardado en Borradores.');
-    navigate(home);
-  };
-
-  const submitForPublish = () => {
-    if (!validateEditor()) return;
-    if (isAdmin) {
-      saveCourse(buildCourse({ status: 'PUBLICADO', pendingAction: null }));
-      showToast('Curso publicado en la plataforma.');
-    } else {
-      const course = buildCourse({ status: 'PENDIENTE', pendingAction: 'PUBLICACION' });
-      saveCourse(course);
-      addNotification(`Solicitud enviada al Administrador para publicar "${course.title}".`);
-      showToast('Solicitud de publicación enviada al administrador.');
+    setSaving(true);
+    try {
+      await saveCourse(buildCourse({ status: 'BORRADOR', pendingAction: null }));
+      showToast('Curso guardado en Borradores.');
+      navigate(home);
+    } catch (error) {
+      showToast(error?.message || 'No se pudo guardar el borrador.', 'error');
+    } finally {
+      setSaving(false);
     }
-    navigate(home);
   };
 
-  const requestDisable = () => {
-    requestDisableCourse(existing.id);
-    showToast('Solicitud de deshabilitar enviada al administrador.');
-    navigate(home);
+  const submitForPublish = async () => {
+    if (!validateEditor()) return;
+    setSaving(true);
+    try {
+      if (isAdmin) {
+        await saveCourse(buildCourse({ status: 'PUBLICADO', pendingAction: null }));
+        showToast('Curso publicado en la plataforma.');
+      } else {
+        const course = buildCourse({ status: 'PENDIENTE', pendingAction: 'PUBLICACION' });
+        await saveCourse(course);
+        await addNotification(`Solicitud enviada al Administrador para publicar "${course.title}".`, currentUser.id);
+        showToast('Solicitud de publicación enviada al administrador.');
+      }
+      navigate(home);
+    } catch (error) {
+      showToast(error?.message || 'No se pudo guardar el curso.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const requestDisable = async () => {
+    setSaving(true);
+    try {
+      await requestDisableCourse(existing.id);
+      showToast('Solicitud de deshabilitar enviada al administrador.');
+      navigate(home);
+    } catch (error) {
+      showToast(error?.message || 'No se pudo enviar la solicitud.', 'error');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const canRequestDisable = existing && !isAdmin && existing.status === 'PUBLICADO' && !existing.pendingAction;
@@ -157,13 +237,13 @@ function CourseEditor({ courseId }) {
             <span>{existing ? 'Editar curso' : 'Crear curso'}</span>
           </h2>
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => navigate(home)} className="border text-gray-600 hover:bg-gray-100 px-3 py-1.5 rounded text-xs font-bold">Cancelar</button>
-            <button type="button" onClick={saveDraft} className="bg-gray-600 hover:bg-gray-700 text-white px-3 py-1.5 rounded text-xs font-bold">Guardar Borrador</button>
-            <button type="button" onClick={submitForPublish} className="bg-uleam-red hover:bg-uleam-redHover text-white px-3 py-1.5 rounded text-xs font-bold shadow">
-              {isAdmin ? 'Publicar' : 'Publicar / Solicitar Aprobación'}
+            <button type="button" disabled={saving} onClick={() => navigate(home)} className="border text-gray-600 hover:bg-gray-100 px-3 py-1.5 rounded text-xs font-bold disabled:opacity-50">Cancelar</button>
+            <button type="button" disabled={saving} onClick={saveDraft} className="bg-gray-600 hover:bg-gray-700 text-white px-3 py-1.5 rounded text-xs font-bold disabled:opacity-50">Guardar Borrador</button>
+            <button type="button" disabled={saving} onClick={submitForPublish} className="bg-uleam-red hover:bg-uleam-redHover text-white px-3 py-1.5 rounded text-xs font-bold shadow disabled:opacity-60">
+              {saving ? 'Guardando...' : isAdmin ? 'Publicar' : 'Publicar / Solicitar Aprobación'}
             </button>
             {canRequestDisable && (
-              <button type="button" onClick={requestDisable} className="bg-red-800 hover:bg-red-900 text-white px-3 py-1.5 rounded text-xs font-bold">Solicitar deshabilitación</button>
+              <button type="button" disabled={saving} onClick={requestDisable} className="bg-red-800 hover:bg-red-900 text-white px-3 py-1.5 rounded text-xs font-bold disabled:opacity-50">Solicitar deshabilitación</button>
             )}
           </div>
         </div>
@@ -210,7 +290,7 @@ function CourseEditor({ courseId }) {
             <p className="block text-xs font-bold text-gray-700 mb-1">Portada del curso (Imagen)</p>
             <div className="flex items-center gap-4">
               <img src={courseCover(draft)} alt="Portada por defecto" className="w-40 h-24 object-cover rounded-md border" />
-              <p className="text-xs text-gray-500">Se usa la portada por defecto. La carga de portadas personalizadas se habilitará cuando exista una base de datos.</p>
+              <p className="text-xs text-gray-500">Se usa la portada institucional por defecto.</p>
             </div>
           </div>
         </form>
@@ -238,18 +318,36 @@ function CourseEditor({ courseId }) {
                     <i className="fa-solid fa-trash"></i>
                   </button>
                 </div>
-                <div className="space-y-1 pl-2">
+                <div className="space-y-1.5 pl-2">
                   {module.items.length === 0 && <p className="text-[11px] text-gray-400 italic">Sin elementos en este módulo.</p>}
                   {module.items.map((item) => (
-                    <div key={item.id} className="bg-white p-2 border rounded flex justify-between items-center text-xs">
-                      <span><strong>{item.type.toUpperCase()}:</strong> {item.title}</span>
-                      <button type="button" onClick={() => removeItem(module.id, item.id)} className="text-red-600 hover:text-red-800" aria-label={`Eliminar ${item.title}`}>
-                        <i className="fa-solid fa-trash"></i>
-                      </button>
+                    <div key={item.id} className="bg-white p-2.5 border rounded flex justify-between items-center gap-3 text-xs">
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="truncate"><strong>{item.type.toUpperCase()}:</strong> {item.title}</p>
+                        <ItemBadge item={item} />
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setModalState({ moduleId: module.id, item })}
+                          className="text-gray-500 hover:text-uleam-red"
+                          aria-label={`Editar ${item.title}`}
+                        >
+                          <i className="fa-solid fa-pen"></i>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeItem(module.id, item.id)}
+                          className="text-red-600 hover:text-red-800"
+                          aria-label={`Eliminar ${item.title}`}
+                        >
+                          <i className="fa-solid fa-trash"></i>
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
-                <button type="button" onClick={() => setAddingToModule(module.id)} className="text-xs bg-gray-200 hover:bg-gray-300 px-3 py-1 rounded font-bold text-gray-700">
+                <button type="button" onClick={() => setModalState({ moduleId: module.id, item: null })} className="text-xs bg-gray-200 hover:bg-gray-300 px-3 py-1 rounded font-bold text-gray-700">
                   + Agregar lección / recurso / evaluación
                 </button>
               </div>
@@ -258,7 +356,14 @@ function CourseEditor({ courseId }) {
         </div>
       </div>
 
-      {addingToModule && <AddContentModal onAdd={addItem} onClose={() => setAddingToModule(null)} />}
+      {modalState && (
+        <AddContentModal
+          courseId={draft.id}
+          initialItem={modalState.item}
+          onSave={saveContentItem}
+          onClose={() => setModalState(null)}
+        />
+      )}
     </section>
   );
 }

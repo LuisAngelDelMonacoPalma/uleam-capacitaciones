@@ -8,29 +8,18 @@ import LogoutModal from './LogoutModal';
 import NotificationsPanel from './NotificationsPanel';
 import ProfileModal from './ProfileModal';
 
-const ROLES = [
-  { value: 'estudiante', label: 'Estudiante' },
-  { value: 'instructor', label: 'Instructor' },
-  { value: 'admin', label: 'Administrador' },
-];
-
 const navLinkClass = ({ isActive }) => `hover:text-uleam-red ${isActive ? 'text-uleam-red font-bold' : ''}`;
 
 export default function Header() {
-  const { currentUser, notifications, loginAsRole, logout } = useApp();
+  const { currentUser, notifications, logout } = useApp();
   const navigate = useNavigate();
   const [panel, setPanel] = useState(null); // 'notifications' | 'profile' | 'logout' | null
 
   if (!currentUser) return null;
 
-  const switchRole = (role) => {
-    const user = loginAsRole(role);
-    if (user) navigate(homePathFor(role));
-  };
-
-  const confirmLogout = () => {
+  const confirmLogout = async () => {
     setPanel(null);
-    logout();
+    await logout();
     navigate('/login');
   };
 
@@ -46,25 +35,6 @@ export default function Header() {
               <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Capacitaciones</p>
             </div>
           </Link>
-
-          {/* Simulador de rol (función de demostración) */}
-          <div className="hidden md:flex items-center space-x-2 bg-gray-100 p-1.5 rounded-lg border border-gray-200">
-            <span className="text-xs font-semibold text-gray-500 px-1">Simular Rol:</span>
-            {ROLES.map((role) => (
-              <button
-                key={role.value}
-                type="button"
-                onClick={() => switchRole(role.value)}
-                className={
-                  role.value === currentUser.role
-                    ? 'px-2.5 py-1 text-xs font-bold rounded transition bg-uleam-red text-white shadow-sm'
-                    : 'px-2.5 py-1 text-xs font-medium rounded transition text-gray-600 hover:bg-gray-200'
-                }
-              >
-                {role.label}
-              </button>
-            ))}
-          </div>
 
           <div className="flex items-center space-x-2 sm:space-x-4 min-w-0">
             <nav className="flex items-center space-x-2 sm:space-x-3 text-xs sm:text-sm font-medium">

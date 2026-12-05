@@ -1,27 +1,56 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import CreateUserModal from '../../components/CreateUserModal';
 import ProfileModal from '../../components/ProfileModal';
 import { useApp } from '../../context/AppContext';
+import { useToast } from '../../context/ToastContext';
 import { isCourseCompleted } from '../../utils/progress';
-
-// Certificados emitidos antes de usar la plataforma (dato de ejemplo para el indicador del panel)
-const HISTORICAL_CERTIFICATES = 42;
 
 function CourseActions({ course }) {
   const { approveCourse, confirmDisableCourse, disableCourse } = useApp();
-  const button = 'text-xs px-3 py-1 rounded font-bold';
+  const { showToast } = useToast();
+  const [busy, setBusy] = useState(false);
+  const button = 'text-xs px-3 py-1 rounded font-bold disabled:opacity-50';
+
+  const runAction = async (fn, msg) => {
+    setBusy(true);
+    try {
+      await fn();
+      if (msg) showToast(msg);
+    } catch (error) {
+      showToast(error?.message || 'No se pudo actualizar el curso.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   if (course.status === 'PENDIENTE') {
-    return <button type="button" onClick={() => approveCourse(course.id)} className={`bg-uleam-green hover:bg-uleam-greenHover text-white ${button}`}>Aprobar Publicación</button>;
+    return (
+      <button type="button" disabled={busy} onClick={() => runAction(() => approveCourse(course.id), 'Publicación aprobada.')} className={`bg-uleam-green hover:bg-uleam-greenHover text-white ${button}`}>
+        Aprobar Publicación
+      </button>
+    );
   }
   if (course.pendingAction === 'DESHABILITACION') {
-    return <button type="button" onClick={() => confirmDisableCourse(course.id)} className={`bg-red-800 hover:bg-red-900 text-white ${button}`}>Aprobar Deshabilitación</button>;
+    return (
+      <button type="button" disabled={busy} onClick={() => runAction(() => confirmDisableCourse(course.id), 'Curso deshabilitado.')} className={`bg-red-800 hover:bg-red-900 text-white ${button}`}>
+        Aprobar Deshabilitación
+      </button>
+    );
   }
   if (course.status === 'PUBLICADO') {
-    return <button type="button" onClick={() => disableCourse(course.id)} className={`border border-red-600 text-red-600 hover:bg-red-50 ${button}`}>Deshabilitar</button>;
+    return (
+      <button type="button" disabled={busy} onClick={() => runAction(() => disableCourse(course.id), 'Curso deshabilitado.')} className={`border border-red-600 text-red-600 hover:bg-red-50 ${button}`}>
+        Deshabilitar
+      </button>
+    );
   }
   if (course.status === 'DESHABILITADO') {
-    return <button type="button" onClick={() => approveCourse(course.id)} className={`bg-uleam-green hover:bg-uleam-greenHover text-white ${button}`}>Rehabilitar</button>;
+    return (
+      <button type="button" disabled={busy} onClick={() => runAction(() => approveCourse(course.id), 'Curso rehabilitado.')} className={`bg-uleam-green hover:bg-uleam-greenHover text-white ${button}`}>
+        Rehabilitar
+      </button>
+    );
   }
   return null;
 }
@@ -33,6 +62,7 @@ export default function AdminDashboard() {
   const [courseFilter, setCourseFilter] = useState('ALL');
   const [userSearch, setUserSearch] = useState('');
   const [profileUserId, setProfileUserId] = useState(null);
+  const [showCreateUser, setShowCreateUser] = useState(false);
 
   const completedCount = enrollments.filter((enrollment) => {
     const course = courses.find((c) => c.id === enrollment.courseId);
@@ -56,7 +86,7 @@ export default function AdminDashboard() {
         {[
           ['Usuarios Activos', users.filter((u) => u.status === 'ACTIVO').length],
           ['Cursos Publicados', courses.filter((c) => c.status === 'PUBLICADO').length],
-          ['Certificados Emitidos', completedCount + HISTORICAL_CERTIFICATES],
+          ['Certificados Emitidos', completedCount],
         ].map(([label, value]) => (
           <div key={label} className="bg-white p-6 rounded-xl shadow-sm border border-gray-200 text-center">
             <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">{label}</p>
@@ -103,19 +133,33 @@ export default function AdminDashboard() {
 
       {/* Usuarios */}
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 space-y-4">
-        <div className="flex justify-between items-center">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
           <h3 className="text-lg font-bold text-gray-800">Usuarios</h3>
-          <input type="search" value={userSearch} onChange={(event) => setUserSearch(event.target.value)} placeholder="Buscar usuario..." aria-label="Buscar usuario" className="px-3 py-1.5 border rounded-lg text-sm w-64" />
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+            <input type="search" value={userSearch} onChange={(event) => setUserSearch(event.target.value)} placeholder="Buscar usuario..." aria-label="Buscar usuario" className="px-3 py-1.5 border rounded-lg text-sm w-full sm:w-64" />
+            <button
+              type="button"
+              onClick={() => setShowCreateUser(true)}
+              className="bg-uleam-red hover:bg-uleam-redHover text-white px-3 py-1.5 rounded-lg text-xs font-bold shadow flex items-center justify-center gap-1.5 shrink-0"
+            >
+              <i className="fa-solid fa-user-plus"></i> Crear usuario
+            </button>
+          </div>
         </div>
         <div className="divide-y divide-gray-100">
           {filteredUsers.length === 0 && <p className="text-center py-4 text-xs text-gray-400">No se encontraron usuarios.</p>}
           {filteredUsers.map((user) => (
-            <div key={user.id} className="py-3 flex justify-between items-center">
+            <div key={user.id} className="py-3 flex justify-between items-center gap-3">
               <div>
-                <p className="font-bold text-sm text-gray-800">{user.name}</p>
+                <div className="flex items-center gap-2">
+                  <p className="font-bold text-sm text-gray-800">{user.name}</p>
+                  {user.status !== 'ACTIVO' && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-red-100 text-red-700">{user.status}</span>
+                  )}
+                </div>
                 <p className="text-xs text-gray-500">{user.role.toUpperCase()} - {user.email}</p>
               </div>
-              <button type="button" onClick={() => setProfileUserId(user.id)} className="bg-uleam-red hover:bg-uleam-redHover text-white text-xs px-3 py-1.5 rounded font-bold shadow">
+              <button type="button" onClick={() => setProfileUserId(user.id)} className="bg-uleam-red hover:bg-uleam-redHover text-white text-xs px-3 py-1.5 rounded font-bold shadow shrink-0">
                 Ver / Editar perfil
               </button>
             </div>
@@ -146,6 +190,7 @@ export default function AdminDashboard() {
       </div>
 
       {profileUserId && <ProfileModal userId={profileUserId} onClose={() => setProfileUserId(null)} />}
+      {showCreateUser && <CreateUserModal onClose={() => setShowCreateUser(false)} />}
     </section>
   );
 }

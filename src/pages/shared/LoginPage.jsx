@@ -6,7 +6,7 @@ import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { useForm } from '../../hooks/useForm';
 import { homePathFor } from '../../utils/routes';
-import { DEMO_RECOVERY_CODE, loginSchema, newPasswordSchema, recoveryCodeSchema } from '../../validation/schemas';
+import { loginSchema, newPasswordSchema, recoveryEmailSchema } from '../../validation/schemas';
 
 // Campo de contraseña con botón para mostrar u ocultar lo escrito
 function PasswordField({ id, label, error, hint, value, onChange, onBlur, autoComplete }) {
@@ -39,39 +39,67 @@ function PasswordField({ id, label, error, hint, value, onChange, onBlur, autoCo
   );
 }
 
+function SupabaseConfigNotice() {
+  return (
+    <div className="bg-amber-50 border border-amber-300 text-amber-900 rounded-lg p-3 text-xs space-y-1.5">
+      <p className="font-bold flex items-center gap-1.5">
+        <i className="fa-solid fa-triangle-exclamation text-amber-600"></i>
+        Base de datos Supabase pendiente de configurar
+      </p>
+      <p>
+        Crea un archivo <code className="bg-amber-100 px-1 rounded">.env</code> a partir de{' '}
+        <code className="bg-amber-100 px-1 rounded">.env.example</code> con{' '}
+        <code className="bg-amber-100 px-1 rounded">VITE_SUPABASE_URL</code> y{' '}
+        <code className="bg-amber-100 px-1 rounded">VITE_SUPABASE_ANON_KEY</code>, y ejecuta{' '}
+        <code className="bg-amber-100 px-1 rounded">supabase/schema.sql</code> en tu proyecto de Supabase.
+      </p>
+    </div>
+  );
+}
+
 function LoginCard({ onRecover }) {
-  const { login, loginAsRole } = useApp();
+  const { login, supabaseConfigured } = useApp();
   const navigate = useNavigate();
   const form = useForm({ email: '', password: '' }, loginSchema);
-  const [notFound, setNotFound] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
     const errors = form.validateAll();
     if (Object.keys(errors).length > 0) return;
-    const user = login(form.getCleanValues().email);
-    if (!user) {
-      setNotFound(true);
-      return;
-    }
-    navigate(homePathFor(user.role));
-  };
 
-  const quickLogin = (role) => {
-    const user = loginAsRole(role);
-    if (user) navigate(homePathFor(role));
+    setAuthError('');
+    setSubmitting(true);
+    try {
+      const { email, password } = form.getCleanValues();
+      const user = await login(email, password);
+      navigate(homePathFor(user.role));
+    } catch (error) {
+      setAuthError(error?.message || 'No se pudo iniciar sesión.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
-    <div className="bg-white p-8 rounded-xl shadow-lg border border-gray-200 w-full max-w-md">
-      <div className="text-center mb-6">
+    <div className="bg-white p-8 rounded-xl shadow-lg border border-gray-200 w-full max-w-md space-y-5">
+      <div className="text-center">
         <img src={logo} alt="Logo ULEAM" className="mx-auto w-24 h-24 object-contain mb-3" />
         <h2 className="text-xl font-bold text-uleam-red uppercase tracking-wide">ULEAM Capacitaciones</h2>
         <p className="text-xs text-gray-500 mt-1">Ingresa tus credenciales institucionales</p>
       </div>
 
+      {!supabaseConfigured && <SupabaseConfigNotice />}
+
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
-        <Field id="login-email" label="Correo institucional" error={form.errors.email || (notFound ? 'Usuario no encontrado. Utilice una de las opciones rápidas de prueba.' : '')} hint={loginSchema.email.hint} example={loginSchema.email.example}>
+        <Field
+          id="login-email"
+          label="Correo institucional"
+          error={form.errors.email}
+          hint={loginSchema.email.hint}
+          example={loginSchema.email.example}
+        >
           {(a11y) => (
             <input
               type="email"
@@ -80,11 +108,11 @@ function LoginCard({ onRecover }) {
               {...a11y}
               value={form.values.email}
               onChange={(event) => {
-                setNotFound(false);
+                setAuthError('');
                 form.setValue('email', event.target.value);
               }}
               onBlur={() => form.onBlur('email')}
-              className={inputClass(form.errors.email || notFound)}
+              className={inputClass(form.errors.email || authError)}
             />
           )}
         </Field>
@@ -95,111 +123,158 @@ function LoginCard({ onRecover }) {
           autoComplete="current-password"
           error={form.errors.password}
           value={form.values.password}
-          onChange={(event) => form.setValue('password', event.target.value)}
+          onChange={(event) => {
+            setAuthError('');
+            form.setValue('password', event.target.value);
+          }}
           onBlur={() => form.onBlur('password')}
         />
 
-        <button type="submit" className="w-full bg-uleam-red hover:bg-uleam-redHover text-white font-bold py-2.5 rounded-md shadow transition duration-150 text-sm">
-          Ingresar
+        {authError && (
+          <p role="alert" className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2 font-medium">
+            {authError}
+          </p>
+        )}
+
+        <button
+          type="submit"
+          disabled={submitting || !supabaseConfigured}
+          className="w-full bg-uleam-red hover:bg-uleam-redHover disabled:opacity-60 text-white font-bold py-2.5 rounded-md shadow transition duration-150 text-sm"
+        >
+          {submitting ? 'Ingresando...' : 'Ingresar'}
         </button>
-        <div className="text-center mt-3">
+
+        <div className="text-center">
           <button type="button" onClick={onRecover} className="text-xs text-uleam-red hover:underline font-medium">
             ¿Olvidaste tu contraseña?
           </button>
         </div>
       </form>
 
-      {/* Accesos rápidos para la demostración del prototipo */}
-      <div className="mt-6 pt-4 border-t border-gray-200">
-        <p className="text-[11px] text-gray-400 font-semibold mb-2 text-center uppercase tracking-wider">Acceso Rápido de Prueba (Demo)</p>
-        <div className="grid grid-cols-3 gap-2">
-          {[
-            ['estudiante', 'Estudiante'],
-            ['instructor', 'Instructor'],
-            ['admin', 'Admin'],
-          ].map(([role, label]) => (
-            <button key={role} type="button" onClick={() => quickLogin(role)} className="bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs py-1.5 px-2 rounded font-medium border text-center">
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
+      <p className="text-[11px] text-gray-400 text-center border-t pt-4">
+        Si aún no tienes cuenta, solicita al Administrador de la plataforma la creación de tu usuario.
+      </p>
     </div>
   );
 }
 
-function RecoveryCodeCard({ onValidated, onBack }) {
+function RecoveryEmailCard({ onBack }) {
+  const { sendPasswordReset, supabaseConfigured } = useApp();
   const { showToast } = useToast();
-  const form = useForm({ code: '' }, recoveryCodeSchema);
+  const form = useForm({ email: '' }, recoveryEmailSchema);
+  const [sending, setSending] = useState(false);
+  const [sentTo, setSentTo] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
 
-  const handleSubmit = (event) => {
-    event.preventDefault();
-    const errors = form.validateAll();
-    if (Object.keys(errors).length === 0) onValidated();
-  };
-
-  return (
-    <div className="bg-white p-8 rounded-xl shadow-lg border border-gray-200 w-full max-w-md">
-      <div className="text-center mb-6">
-        <h2 className="text-xl font-bold text-uleam-red">Recuperar contraseña</h2>
-        <p className="text-xs text-gray-600 mt-2 px-2">
-          Le hemos enviado un código de recuperación a su correo institucional, si no le llegó, haga clic en reenviar.
-        </p>
-      </div>
-      <form onSubmit={handleSubmit} noValidate className="space-y-4">
-        <button
-          type="button"
-          onClick={() => showToast(`Código reenviado al correo institucional (demostración): ${DEMO_RECOVERY_CODE}`, 'info')}
-          className="w-full bg-gray-600 hover:bg-gray-700 text-white font-bold py-2 rounded text-xs transition"
-        >
-          <i className="fa-solid fa-arrows-rotate mr-1"></i> Reenviar código
-        </button>
-        <Field id="recovery-code" label="Código de recuperación" error={form.errors.code} hint={recoveryCodeSchema.code.hint} example={recoveryCodeSchema.code.example}>
-          {(a11y) => (
-            <input
-              type="text"
-              inputMode="numeric"
-              placeholder="Ej: 123456"
-              autoComplete="one-time-code"
-              {...a11y}
-              value={form.values.code}
-              onChange={(event) => form.setValue('code', event.target.value)}
-              onBlur={() => form.onBlur('code')}
-              className={inputClass(form.errors.code, 'text-center text-lg font-mono tracking-widest')}
-            />
-          )}
-        </Field>
-        <button type="submit" className="w-full bg-uleam-red hover:bg-uleam-redHover text-white font-bold py-2.5 rounded-md text-sm transition">
-          Validar
-        </button>
-        <div className="text-center">
-          <button type="button" onClick={onBack} className="text-xs text-uleam-red hover:underline">
-            Volver a inicio de sesión
-          </button>
-        </div>
-      </form>
-    </div>
-  );
-}
-
-function NewPasswordCard({ onDone, onBack }) {
-  const { showToast } = useToast();
-  const form = useForm({ password: '', confirm: '' }, newPasswordSchema);
-
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
     const errors = form.validateAll();
     if (Object.keys(errors).length > 0) return;
-    // La plataforma aún no guarda contraseñas (no hay base de datos): el cambio es una demostración.
-    showToast('Contraseña actualizada correctamente. Inicie sesión.');
-    onDone();
+
+    setSending(true);
+    setErrorMsg('');
+    try {
+      const targetEmail = form.getCleanValues().email;
+      await sendPasswordReset(targetEmail);
+      setSentTo(targetEmail);
+      showToast('Revisa tu correo para restablecer la contraseña.');
+    } catch (error) {
+      setErrorMsg(error?.message || 'No se pudo enviar el correo de recuperación.');
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
-    <div className="bg-white p-8 rounded-xl shadow-lg border border-gray-200 w-full max-w-md">
-      <div className="text-center mb-6">
+    <div className="bg-white p-8 rounded-xl shadow-lg border border-gray-200 w-full max-w-md space-y-5">
+      <div className="text-center">
         <h2 className="text-xl font-bold text-uleam-red">Recuperar contraseña</h2>
-        <p className="text-xs text-gray-500 mt-1">Establezca su nueva clave de acceso</p>
+        <p className="text-xs text-gray-600 mt-2">
+          Ingresa tu correo institucional y te enviaremos un enlace seguro para restablecer tu contraseña.
+        </p>
+      </div>
+
+      {sentTo ? (
+        <div className="bg-green-50 border border-green-200 text-green-800 rounded-lg p-4 text-xs space-y-2 text-center">
+          <i className="fa-solid fa-envelope-circle-check text-2xl text-green-600"></i>
+          <p className="font-semibold">Enlace enviado a {sentTo}</p>
+          <p>Abre el correo y sigue el enlace para establecer tu nueva contraseña.</p>
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit} noValidate className="space-y-4">
+          <Field
+            id="recovery-email"
+            label={recoveryEmailSchema.email.label}
+            error={form.errors.email || errorMsg}
+            hint={recoveryEmailSchema.email.hint}
+            example={recoveryEmailSchema.email.example}
+          >
+            {(a11y) => (
+              <input
+                type="email"
+                placeholder="ejemplo@uleam.edu.ec"
+                autoComplete="email"
+                {...a11y}
+                value={form.values.email}
+                onChange={(event) => {
+                  setErrorMsg('');
+                  form.setValue('email', event.target.value);
+                }}
+                onBlur={() => form.onBlur('email')}
+                className={inputClass(form.errors.email || errorMsg)}
+              />
+            )}
+          </Field>
+
+          <button
+            type="submit"
+            disabled={sending || !supabaseConfigured}
+            className="w-full bg-uleam-red hover:bg-uleam-redHover disabled:opacity-60 text-white font-bold py-2.5 rounded-md text-sm transition"
+          >
+            {sending ? 'Enviando...' : 'Enviar enlace de recuperación'}
+          </button>
+        </form>
+      )}
+
+      <div className="text-center">
+        <button type="button" onClick={onBack} className="text-xs text-uleam-red hover:underline">
+          Volver a inicio de sesión
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function NewPasswordCard({ onDone }) {
+  const { updatePassword } = useApp();
+  const { showToast } = useToast();
+  const form = useForm({ password: '', confirm: '' }, newPasswordSchema);
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    const errors = form.validateAll();
+    if (Object.keys(errors).length > 0) return;
+
+    setSaving(true);
+    setErrorMsg('');
+    try {
+      await updatePassword(form.values.password);
+      showToast('Contraseña actualizada correctamente. Inicia sesión.');
+      onDone();
+    } catch (error) {
+      setErrorMsg(error?.message || 'No se pudo actualizar la contraseña.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="bg-white p-8 rounded-xl shadow-lg border border-gray-200 w-full max-w-md space-y-5">
+      <div className="text-center">
+        <h2 className="text-xl font-bold text-uleam-red">Establecer nueva contraseña</h2>
+        <p className="text-xs text-gray-500 mt-1">Ingresa y confirma tu nueva clave de acceso</p>
       </div>
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <PasswordField
@@ -221,30 +296,50 @@ function NewPasswordCard({ onDone, onBack }) {
           onChange={(event) => form.setValue('confirm', event.target.value)}
           onBlur={() => form.onBlur('confirm')}
         />
-        <button type="submit" className="w-full bg-uleam-red hover:bg-uleam-redHover text-white font-bold py-2.5 rounded-md text-sm transition">
-          Cambiar contraseña
+        {errorMsg && (
+          <p role="alert" className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+            {errorMsg}
+          </p>
+        )}
+        <button
+          type="submit"
+          disabled={saving}
+          className="w-full bg-uleam-red hover:bg-uleam-redHover disabled:opacity-60 text-white font-bold py-2.5 rounded-md text-sm transition"
+        >
+          {saving ? 'Guardando...' : 'Cambiar contraseña'}
         </button>
-        <div className="text-center">
-          <button type="button" onClick={onBack} className="text-xs text-uleam-red hover:underline">
-            Volver a inicio de sesión
-          </button>
-        </div>
       </form>
     </div>
   );
 }
 
 export default function LoginPage() {
-  const { currentUser } = useApp();
-  const [step, setStep] = useState('login'); // 'login' | 'recovery-1' | 'recovery-2'
+  const { currentUser, authLoading, passwordRecoveryMode } = useApp();
+  const [step, setStep] = useState('login'); // 'login' | 'recovery'
+
+  if (authLoading) {
+    return (
+      <section className="min-h-[80vh] flex flex-col justify-center items-center text-gray-500 gap-3">
+        <i className="fa-solid fa-spinner fa-spin text-3xl text-uleam-red"></i>
+        <p className="text-sm font-medium">Verificando sesión...</p>
+      </section>
+    );
+  }
+
+  if (passwordRecoveryMode) {
+    return (
+      <section className="min-h-[80vh] flex flex-col justify-center items-center">
+        <NewPasswordCard onDone={() => setStep('login')} />
+      </section>
+    );
+  }
 
   if (currentUser) return <Navigate to={homePathFor(currentUser.role)} replace />;
 
   return (
     <section className="min-h-[80vh] flex flex-col justify-center items-center">
-      {step === 'login' && <LoginCard onRecover={() => setStep('recovery-1')} />}
-      {step === 'recovery-1' && <RecoveryCodeCard onValidated={() => setStep('recovery-2')} onBack={() => setStep('login')} />}
-      {step === 'recovery-2' && <NewPasswordCard onDone={() => setStep('login')} onBack={() => setStep('login')} />}
+      {step === 'login' && <LoginCard onRecover={() => setStep('recovery')} />}
+      {step === 'recovery' && <RecoveryEmailCard onBack={() => setStep('login')} />}
     </section>
   );
 }
