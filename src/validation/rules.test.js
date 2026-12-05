@@ -140,12 +140,14 @@ describe('esquemas', () => {
     expect(validateForm({ title: 'Recurso 1: Guía_Sintaxis.pdf' }, contentItemSchema)).toEqual({});
   });
 
-  it('el esquema de creación de usuario valida correo, contraseña, rol y cédula', () => {
+  it('el esquema de creación de usuario valida correo, contraseña, rol (solo estudiante/instructor) y cédula', () => {
     const valid = {
       ...DEFAULT_USERS[0],
       password: 'Password123',
     };
     expect(validateForm(valid, createUserSchema)).toEqual({});
+    expect(validateForm({ ...valid, role: 'instructor' }, createUserSchema)).toEqual({});
+    expect(validateForm({ ...valid, role: 'admin' }, createUserSchema)).toHaveProperty('role');
     expect(validateForm({ ...valid, role: 'superadmin' }, createUserSchema)).toHaveProperty('role');
     expect(validateForm({ ...valid, dni: '123' }, createUserSchema)).toHaveProperty('dni');
     expect(validateForm({ ...valid, password: 'corta' }, createUserSchema)).toHaveProperty('password');

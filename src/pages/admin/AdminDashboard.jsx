@@ -1,12 +1,74 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import CreateUserModal from '../../components/CreateUserModal';
+import Modal from '../../components/Modal';
 import ProfileModal from '../../components/ProfileModal';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { isCourseCompleted } from '../../utils/progress';
 
-function CourseActions({ course }) {
+function DeleteUserModal({ user, onCancel, onConfirm, deleting }) {
+  return (
+    <Modal onClose={deleting ? undefined : onCancel} labelledBy="delete-user-title">
+      <div className="bg-white rounded-xl shadow-2xl max-w-sm w-full p-6 text-center space-y-4 border border-gray-200">
+        <div className="w-12 h-12 rounded-full bg-red-100 text-uleam-red flex items-center justify-center mx-auto text-xl">
+          <i className="fa-solid fa-user-xmark"></i>
+        </div>
+        <h3 id="delete-user-title" className="text-lg font-bold text-gray-800">¿Eliminar usuario?</h3>
+        <div className="text-xs text-gray-600 space-y-1">
+          <p>
+            Se eliminará permanentemente la cuenta de <strong>{user.name}</strong> ({user.email}).
+          </p>
+          <p className="text-gray-500">También se eliminarán sus inscripciones, progreso y notificaciones.</p>
+        </div>
+        <div className="flex justify-center gap-3 pt-2">
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={onCancel}
+            className="px-4 py-2 border rounded-lg text-xs font-bold text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={onConfirm}
+            className="px-4 py-2 bg-uleam-red hover:bg-uleam-redHover text-white rounded-lg text-xs font-bold shadow disabled:opacity-60"
+          >
+            {deleting ? 'Eliminando...' : 'Sí, eliminar'}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function DeleteDraftModal({ course, onCancel, onConfirm, deleting }) {
+  return (
+    <Modal onClose={deleting ? undefined : onCancel} labelledBy="admin-delete-draft-title">
+      <div className="bg-white rounded-xl shadow-2xl max-w-sm w-full p-6 text-center space-y-4 border border-gray-200">
+        <div className="w-12 h-12 rounded-full bg-red-100 text-uleam-red flex items-center justify-center mx-auto text-xl">
+          <i className="fa-solid fa-trash-can"></i>
+        </div>
+        <h3 id="admin-delete-draft-title" className="text-lg font-bold text-gray-800">¿Eliminar borrador?</h3>
+        <p className="text-xs text-gray-600">
+          Se eliminará permanentemente el borrador <strong>{course.title}</strong> y sus archivos adjuntos.
+        </p>
+        <div className="flex justify-center gap-3 pt-2">
+          <button type="button" disabled={deleting} onClick={onCancel} className="px-4 py-2 border rounded-lg text-xs font-bold text-gray-600 disabled:opacity-50">
+            Cancelar
+          </button>
+          <button type="button" disabled={deleting} onClick={onConfirm} className="px-4 py-2 bg-uleam-red hover:bg-uleam-redHover text-white rounded-lg text-xs font-bold shadow disabled:opacity-60">
+            {deleting ? 'Eliminando...' : 'Sí, eliminar'}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function CourseActions({ course, onDeleteDraft }) {
   const { approveCourse, confirmDisableCourse, disableCourse } = useApp();
   const { showToast } = useToast();
   const [busy, setBusy] = useState(false);
@@ -24,6 +86,13 @@ function CourseActions({ course }) {
     }
   };
 
+  if (course.status === 'BORRADOR') {
+    return (
+      <button type="button" onClick={() => onDeleteDraft(course)} className={`border border-red-600 text-red-600 hover:bg-red-50 ${button}`}>
+        Eliminar borrador
+      </button>
+    );
+  }
   if (course.status === 'PENDIENTE') {
     return (
       <button type="button" disabled={busy} onClick={() => runAction(() => approveCourse(course.id), 'Publicación aprobada.')} className={`bg-uleam-green hover:bg-uleam-greenHover text-white ${button}`}>
@@ -56,13 +125,18 @@ function CourseActions({ course }) {
 }
 
 export default function AdminDashboard() {
-  const { currentUser, users, courses, enrollments } = useApp();
+  const { currentUser, users, courses, enrollments, deleteUser, deleteCourse } = useApp();
+  const { showToast } = useToast();
   const navigate = useNavigate();
   const [courseSearch, setCourseSearch] = useState('');
   const [courseFilter, setCourseFilter] = useState('ALL');
   const [userSearch, setUserSearch] = useState('');
   const [profileUserId, setProfileUserId] = useState(null);
   const [showCreateUser, setShowCreateUser] = useState(false);
+  const [userToDelete, setUserToDelete] = useState(null);
+  const [deletingUser, setDeletingUser] = useState(false);
+  const [draftToDelete, setDraftToDelete] = useState(null);
+  const [deletingDraft, setDeletingDraft] = useState(false);
 
   const completedCount = enrollments.filter((enrollment) => {
     const course = courses.find((c) => c.id === enrollment.courseId);
@@ -78,6 +152,34 @@ export default function AdminDashboard() {
   const filteredUsers = users.filter((user) => user.name.toLowerCase().includes(userText) || user.email.toLowerCase().includes(userText));
 
   const myCourses = courses.filter((course) => course.instructorId === currentUser.id);
+
+  const handleConfirmDeleteUser = async () => {
+    if (!userToDelete) return;
+    setDeletingUser(true);
+    try {
+      await deleteUser(userToDelete.id);
+      showToast(`Usuario "${userToDelete.name}" eliminado correctamente.`);
+      setUserToDelete(null);
+    } catch (error) {
+      showToast(error?.message || 'No se pudo eliminar el usuario.', 'error');
+    } finally {
+      setDeletingUser(false);
+    }
+  };
+
+  const handleConfirmDeleteDraft = async () => {
+    if (!draftToDelete) return;
+    setDeletingDraft(true);
+    try {
+      await deleteCourse(draftToDelete.id);
+      showToast(`Borrador "${draftToDelete.title}" eliminado.`);
+      setDraftToDelete(null);
+    } catch (error) {
+      showToast(error?.message || 'No se pudo eliminar el borrador.', 'error');
+    } finally {
+      setDeletingDraft(false);
+    }
+  };
 
   return (
     <section className="space-y-8">
@@ -105,6 +207,7 @@ export default function AdminDashboard() {
               <option value="ALL">Todos los estados</option>
               <option value="PUBLICADO">Publicados</option>
               <option value="PENDIENTE">Pendientes de Aprobación</option>
+              <option value="BORRADOR">Borradores</option>
               <option value="DESHABILITADO">Deshabilitados</option>
             </select>
           </div>
@@ -119,12 +222,12 @@ export default function AdminDashboard() {
                   <span className="font-bold text-sm text-gray-800">{course.title}</span>
                   <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-gray-100">{course.status}</span>
                 </div>
-                <p className="text-xs text-gray-500">Docente: {course.instructorName || 'ULEAM'} | Categoría: {course.category}</p>
+                <p className="text-xs text-gray-500">Docente: {course.instructorName || 'Sin asignar'} | Categoría: {course.category}</p>
               </div>
-              <div className="flex items-center space-x-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button type="button" onClick={() => navigate(`/course/${course.id}`)} className="border text-gray-700 hover:bg-gray-100 text-xs px-3 py-1 rounded font-bold">Ver detalles</button>
                 <button type="button" onClick={() => navigate(`/editor/${course.id}`)} className="bg-uleam-red text-white text-xs px-3 py-1 rounded font-bold">Editar</button>
-                <CourseActions course={course} />
+                <CourseActions course={course} onDeleteDraft={setDraftToDelete} />
               </div>
             </div>
           ))}
@@ -148,22 +251,46 @@ export default function AdminDashboard() {
         </div>
         <div className="divide-y divide-gray-100">
           {filteredUsers.length === 0 && <p className="text-center py-4 text-xs text-gray-400">No se encontraron usuarios.</p>}
-          {filteredUsers.map((user) => (
-            <div key={user.id} className="py-3 flex justify-between items-center gap-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <p className="font-bold text-sm text-gray-800">{user.name}</p>
-                  {user.status !== 'ACTIVO' && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-red-100 text-red-700">{user.status}</span>
+          {filteredUsers.map((user) => {
+            const isOtherAdmin = user.role === 'admin' && user.id !== currentUser.id;
+            const canDelete = user.id !== currentUser.id && user.role !== 'admin';
+            return (
+              <div key={user.id} className="py-3 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <p className="font-bold text-sm text-gray-800">{user.name}</p>
+                    {user.status !== 'ACTIVO' && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-red-100 text-red-700">{user.status}</span>
+                    )}
+                  </div>
+                  <p className="text-xs text-gray-500">{user.role.toUpperCase()} - {user.email}</p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setProfileUserId(user.id)}
+                    className={
+                      isOtherAdmin
+                        ? 'border border-gray-300 text-gray-700 hover:bg-gray-100 text-xs px-3 py-1.5 rounded font-bold'
+                        : 'bg-uleam-red hover:bg-uleam-redHover text-white text-xs px-3 py-1.5 rounded font-bold shadow'
+                    }
+                  >
+                    {isOtherAdmin ? 'Ver perfil' : 'Ver / Editar perfil'}
+                  </button>
+                  {canDelete && (
+                    <button
+                      type="button"
+                      onClick={() => setUserToDelete(user)}
+                      className="border border-red-600 text-red-600 hover:bg-red-50 text-xs px-3 py-1.5 rounded font-bold flex items-center gap-1"
+                      aria-label={`Eliminar a ${user.name}`}
+                    >
+                      <i className="fa-solid fa-trash"></i> Eliminar
+                    </button>
                   )}
                 </div>
-                <p className="text-xs text-gray-500">{user.role.toUpperCase()} - {user.email}</p>
               </div>
-              <button type="button" onClick={() => setProfileUserId(user.id)} className="bg-uleam-red hover:bg-uleam-redHover text-white text-xs px-3 py-1.5 rounded font-bold shadow shrink-0">
-                Ver / Editar perfil
-              </button>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 
@@ -178,12 +305,19 @@ export default function AdminDashboard() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {myCourses.length === 0 && <p className="col-span-full text-center py-4 text-xs text-gray-400">Aún no has creado cursos.</p>}
           {myCourses.map((course) => (
-            <div key={course.id} className="p-3 border rounded-lg flex justify-between items-center bg-gray-50">
+            <div key={course.id} className="p-3 border rounded-lg flex justify-between items-center bg-gray-50 gap-2">
               <div>
                 <p className="font-bold text-sm text-gray-800">{course.title}</p>
                 <p className="text-xs text-gray-500">{course.status}</p>
               </div>
-              <button type="button" onClick={() => navigate(`/editor/${course.id}`)} className="bg-uleam-red text-white text-xs px-3 py-1 rounded font-bold">Editar</button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button type="button" onClick={() => navigate(`/editor/${course.id}`)} className="bg-uleam-red text-white text-xs px-3 py-1 rounded font-bold">Editar</button>
+                {course.status === 'BORRADOR' && (
+                  <button type="button" onClick={() => setDraftToDelete(course)} className="border border-red-600 text-red-600 hover:bg-red-50 text-xs px-2.5 py-1 rounded font-bold" aria-label={`Eliminar borrador ${course.title}`}>
+                    <i className="fa-solid fa-trash"></i>
+                  </button>
+                )}
+              </div>
             </div>
           ))}
         </div>
@@ -191,6 +325,22 @@ export default function AdminDashboard() {
 
       {profileUserId && <ProfileModal userId={profileUserId} onClose={() => setProfileUserId(null)} />}
       {showCreateUser && <CreateUserModal onClose={() => setShowCreateUser(false)} />}
+      {userToDelete && (
+        <DeleteUserModal
+          user={userToDelete}
+          deleting={deletingUser}
+          onCancel={() => setUserToDelete(null)}
+          onConfirm={handleConfirmDeleteUser}
+        />
+      )}
+      {draftToDelete && (
+        <DeleteDraftModal
+          course={draftToDelete}
+          deleting={deletingDraft}
+          onCancel={() => setDraftToDelete(null)}
+          onConfirm={handleConfirmDeleteDraft}
+        />
+      )}
     </section>
   );
 }

@@ -5,6 +5,7 @@ import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { courseCover } from '../../utils/cover';
 import { calcProgress } from '../../utils/progress';
+import { getBestQuizResult } from '../../utils/quiz';
 import { homePathFor } from '../../utils/routes';
 import { formatFileSize, getResourceMeta } from '../../validation/files';
 import QuizModal from './QuizModal';
@@ -111,11 +112,15 @@ function Classroom({ courseId }) {
   const progress = calcProgress(course, enrollment);
   const activeItem = course.modules.flatMap((module) => module.items).find((item) => item.id === activeItemId) ?? null;
   const activeDone = activeItem ? done.includes(activeItem.id) : false;
+  const activeBestQuiz =
+    activeItem?.type === 'evaluacion'
+      ? getBestQuizResult(enrollment?.scores, activeItem.id, activeItem.questions?.length ?? 0)
+      : null;
 
   const toggleModule = (moduleId) => setCollapsed((prev) => ({ ...prev, [moduleId]: !prev[moduleId] }));
 
   const handleCompleteItem = async () => {
-    if (!activeItem) return;
+    if (!activeItem || activeItem.type === 'evaluacion') return;
     try {
       await completeItem(course.id, activeItem.id);
     } catch (error) {
@@ -123,15 +128,23 @@ function Classroom({ courseId }) {
     }
   };
 
-  const handleQuizFinish = async (score) => {
+  const handleQuizFinish = async (gradedResult) => {
     if (!isStudent || !activeItem) return;
     try {
-      await recordQuizScore(course.id, activeItem.id, score);
-      await completeItem(course.id, activeItem.id);
+      await recordQuizScore(course.id, activeItem.id, gradedResult);
+      if (gradedResult.passed) {
+        await completeItem(course.id, activeItem.id);
+        showToast(`¡Aprobaste el cuestionario con ${gradedResult.percentage}%!`);
+      } else {
+        showToast(`Obtuviste ${gradedResult.percentage}%. Necesitas al menos 70% para aprobar y completarlo.`, 'info');
+      }
     } catch (error) {
       showToast(error?.message || 'No se pudo registrar la calificación.', 'error');
     }
   };
+
+  const isQuizItem = activeItem?.type === 'evaluacion';
+  const completeButtonDisabled = !isStudent || !activeItem || activeDone || isQuizItem;
 
   return (
     <section className="space-y-6">
@@ -206,13 +219,36 @@ function Classroom({ courseId }) {
             )}
 
             {activeItem?.type === 'evaluacion' && (
-              <div className="text-center p-6 text-white w-full">
-                <i className="fa-solid fa-clipboard-question text-6xl text-uleam-green mb-4"></i>
+              <div className="text-center p-6 text-white w-full space-y-3">
+                <i className="fa-solid fa-clipboard-question text-6xl text-uleam-green"></i>
                 <h3 className="text-lg font-bold">{activeItem.title}</h3>
-                <p className="text-xs text-gray-400 mt-1 mb-4">Cuestionario de evaluación del módulo.</p>
-                <button type="button" onClick={() => setShowQuiz(true)} className="bg-uleam-green hover:bg-uleam-greenHover text-white text-xs px-5 py-2.5 rounded-lg font-bold shadow">
-                  <i className="fa-solid fa-pen-to-square mr-1"></i> Realizar evaluación
-                </button>
+                <p className="text-xs text-gray-300">
+                  Cuestionario de {activeItem.questions?.length ?? 0} preguntas · Se aprueba con 70% · Intentos ilimitados
+                </p>
+                {activeBestQuiz && (
+                  <p className="text-xs bg-gray-900 border border-gray-700 inline-block px-3 py-1.5 rounded-lg">
+                    <span className="text-gray-300">Calificación más alta: </span>
+                    <strong className={activeBestQuiz.passed ? 'text-green-400' : 'text-amber-400'}>
+                      {activeBestQuiz.score}/{activeBestQuiz.total} ({activeBestQuiz.percentage}%)
+                    </strong>
+                    {activeBestQuiz.passed ? ' · Aprobado' : ' · Pendiente de aprobar'}
+                  </p>
+                )}
+                <div>
+                  <button
+                    type="button"
+                    disabled={Boolean(activeItem.isDraft)}
+                    onClick={() => setShowQuiz(true)}
+                    className="bg-uleam-green hover:bg-uleam-greenHover disabled:opacity-50 text-white text-xs px-5 py-2.5 rounded-lg font-bold shadow"
+                  >
+                    <i className="fa-solid fa-pen-to-square mr-1"></i>{' '}
+                    {activeItem.isDraft
+                      ? 'Cuestionario en borrador'
+                      : activeBestQuiz
+                        ? 'Intentar evaluación de nuevo'
+                        : 'Realizar evaluación'}
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -221,12 +257,23 @@ function Classroom({ courseId }) {
             <span className="font-bold text-sm text-gray-800">{activeItem?.title ?? 'Lección activa'}</span>
             <button
               type="button"
-              disabled={!isStudent || !activeItem || activeDone}
+              disabled={completeButtonDisabled}
               onClick={handleCompleteItem}
-              title={isStudent ? undefined : 'Solo disponible para estudiantes inscritos'}
+              title={
+                !isStudent
+                  ? 'Solo disponible para estudiantes inscritos'
+                  : isQuizItem
+                    ? 'Se marca como completado automáticamente al aprobar con 70% o más'
+                    : undefined
+              }
               className="bg-uleam-green hover:bg-uleam-greenHover disabled:opacity-50 disabled:cursor-not-allowed text-white px-4 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-2 shrink-0"
             >
-              <i className="fa-solid fa-check"></i> {activeDone ? 'Completada' : 'Marcar como completada'}
+              <i className="fa-solid fa-check"></i>{' '}
+              {activeDone
+                ? 'Completada'
+                : isQuizItem
+                  ? 'Se completa al aprobar (70%)'
+                  : 'Marcar como completada'}
             </button>
           </div>
         </div>
@@ -256,20 +303,37 @@ function Classroom({ courseId }) {
                   {!isCollapsed && (
                     <div className="divide-y">
                       {module.items.length === 0 && <p className="p-2 text-[11px] text-gray-400 italic">Módulo sin elementos</p>}
-                      {module.items.map((item) => (
-                        <button
-                          type="button"
-                          key={item.id}
-                          onClick={() => setActiveItemId(item.id)}
-                          className={`w-full p-2.5 text-xs font-medium flex items-center justify-between hover:bg-gray-50 border-t text-left ${activeItemId === item.id ? 'bg-red-50 text-uleam-red font-bold' : 'text-gray-700'}`}
-                        >
-                          <span className="flex items-center space-x-2">
-                            <i className={`fa-solid ${ITEM_ICON[item.type] ?? 'fa-video'} opacity-70`}></i>
-                            <span>{item.title}</span>
-                          </span>
-                          {done.includes(item.id) ? <i className="fa-solid fa-circle-check text-green-600"></i> : <i className="fa-regular fa-circle text-gray-300"></i>}
-                        </button>
-                      ))}
+                      {module.items.map((item) => {
+                        const itemBest =
+                          item.type === 'evaluacion'
+                            ? getBestQuizResult(enrollment?.scores, item.id, item.questions?.length ?? 0)
+                            : null;
+                        return (
+                          <button
+                            type="button"
+                            key={item.id}
+                            onClick={() => setActiveItemId(item.id)}
+                            className={`w-full p-2.5 text-xs font-medium flex items-center justify-between hover:bg-gray-50 border-t text-left gap-2 ${activeItemId === item.id ? 'bg-red-50 text-uleam-red font-bold' : 'text-gray-700'}`}
+                          >
+                            <span className="flex items-center space-x-2 min-w-0">
+                              <i className={`fa-solid ${ITEM_ICON[item.type] ?? 'fa-video'} opacity-70 shrink-0`}></i>
+                              <span className="truncate">{item.title}</span>
+                            </span>
+                            <span className="flex items-center gap-1.5 shrink-0">
+                              {itemBest && (
+                                <span className="text-[10px] font-bold text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded">
+                                  {itemBest.percentage}%
+                                </span>
+                              )}
+                              {done.includes(item.id) ? (
+                                <i className="fa-solid fa-circle-check text-green-600"></i>
+                              ) : (
+                                <i className="fa-regular fa-circle text-gray-300"></i>
+                              )}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -298,7 +362,7 @@ function Classroom({ courseId }) {
         <QuizModal
           key={activeItem.id}
           item={activeItem}
-          bestScore={enrollment?.scores?.[activeItem.id] ?? null}
+          bestResult={activeBestQuiz}
           onFinish={handleQuizFinish}
           onClose={() => setShowQuiz(false)}
         />

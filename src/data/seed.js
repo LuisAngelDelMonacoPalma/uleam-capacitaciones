@@ -101,4 +101,4 @@ export const QUIZ_QUESTIONS = [
 ];
 
 export const QUIZ_TIME_SECONDS = 900; // 15 minutos
-export const QUIZ_PASS_RATIO = 0.6;
+export const QUIZ_PASS_RATIO = 0.7;

@@ -24,6 +24,9 @@ create table if not exists public.profiles (
   updated_at timestamptz not null default now()
 );
 
+create unique index if not exists idx_courses_unique_title
+  on public.courses (lower(btrim(title)));
+
 -- 2. TABLA DE CURSOS
 create table if not exists public.courses (
   id text primary key,
@@ -39,6 +42,9 @@ create table if not exists public.courses (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+create unique index if not exists idx_courses_unique_title
+  on public.courses (lower(btrim(title)));
 
 -- 3. TABLA DE INSCRIPCIONES Y AVANCE
 create table if not exists public.enrollments (
@@ -155,7 +161,8 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
--- Evita que un usuario no administrador modifique su rol, correo, cédula o estado por API
+-- Evita que un usuario no administrador modifique rol/correo/cédula/estado,
+-- y restringe a los administradores: no pueden modificar otros administradores ni asignar rol 'admin'.
 create or replace function public.protect_profile_fields()
 returns trigger
 language plpgsql
@@ -163,11 +170,24 @@ security definer
 set search_path = public
 as $$
 begin
-  if auth.uid() is not null and not public.is_admin() then
-    new.role := old.role;
-    new.email := old.email;
-    new.dni := old.dni;
-    new.status := old.status;
+  if auth.uid() is not null then
+    if not public.is_admin() then
+      new.role := old.role;
+      new.email := old.email;
+      new.dni := old.dni;
+      new.status := old.status;
+    else
+      if old.role = 'admin' and old.id <> auth.uid() then
+        raise exception 'No está permitido modificar el perfil de otro usuario administrador.';
+      end if;
+      if new.role = 'admin' and old.role <> 'admin' then
+        raise exception 'No está permitido asignar el rol de administrador.';
+      end if;
+      if old.id = auth.uid() then
+        new.role := old.role;
+        new.status := old.status;
+      end if;
+    end if;
   end if;
   return new;
 end;
@@ -177,6 +197,45 @@ drop trigger if exists trg_protect_profile_fields on public.profiles;
 create trigger trg_protect_profile_fields
   before update on public.profiles
   for each row execute function public.protect_profile_fields();
+
+-- Permite que un administrador elimine cuentas de estudiantes o instructores (nunca administradores ni a sí mismo)
+create or replace function public.admin_delete_user(target_user_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, auth
+as $$
+declare
+  target_role text;
+begin
+  if not public.is_admin() then
+    raise exception 'Solo un administrador puede eliminar usuarios.';
+  end if;
+
+  if target_user_id is null then
+    raise exception 'ID de usuario inválido.';
+  end if;
+
+  if target_user_id = auth.uid() then
+    raise exception 'No puedes eliminar tu propia cuenta.';
+  end if;
+
+  select role into target_role
+  from public.profiles
+  where id = target_user_id;
+
+  if target_role is null then
+    raise exception 'Usuario no encontrado.';
+  end if;
+
+  if target_role = 'admin' then
+    raise exception 'No está permitido eliminar a otro usuario administrador.';
+  end if;
+
+  delete from auth.users
+  where id = target_user_id;
+end;
+$$;
 
 -- ============================================================================
 -- ROW LEVEL SECURITY (RLS) Y PERMISOS DE TABLA
@@ -189,6 +248,8 @@ grant select, insert, update, delete on table public.enrollments to authenticate
 grant select, insert, update, delete on table public.notifications to authenticated;
 grant execute on function public.is_admin() to authenticated;
 grant execute on function public.is_staff() to authenticated;
+revoke execute on function public.admin_delete_user(uuid) from public, anon;
+grant execute on function public.admin_delete_user(uuid) to authenticated;
 
 -- Asegura que usuarios creados en auth.users antes de ejecutar este script tengan su fila en profiles
 insert into public.profiles (id, email, name, role, status)
@@ -217,8 +278,8 @@ drop policy if exists "profiles_update_own_or_admin" on public.profiles;
 create policy "profiles_update_own_or_admin"
   on public.profiles for update
   to authenticated
-  using (id = auth.uid() or public.is_admin())
-  with check (id = auth.uid() or public.is_admin());
+  using (id = auth.uid() or (public.is_admin() and role <> 'admin'))
+  with check (id = auth.uid() or (public.is_admin() and role <> 'admin'));
 
 -- COURSES
 drop policy if exists "courses_select_visible" on public.courses;
@@ -241,10 +302,14 @@ create policy "courses_update_staff"
   with check (public.is_admin() or (public.is_staff() and instructor_id = auth.uid()));
 
 drop policy if exists "courses_delete_admin" on public.courses;
-create policy "courses_delete_admin"
+drop policy if exists "courses_delete_admin_or_own_draft" on public.courses;
+create policy "courses_delete_admin_or_own_draft"
   on public.courses for delete
   to authenticated
-  using (public.is_admin());
+  using (
+    public.is_admin()
+    or (public.is_staff() and instructor_id = auth.uid() and status = 'BORRADOR')
+  );
 
 -- ENROLLMENTS
 drop policy if exists "enrollments_select_visible" on public.enrollments;
@@ -382,3 +447,39 @@ create policy "course_resources_staff_delete"
   on storage.objects for delete
   to authenticated
   using (bucket_id = 'course-resources' and public.is_staff());
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'course-covers',
+  'course-covers',
+  true,
+  10485760,
+  array['image/jpeg', 'image/png', 'image/webp']
+)
+on conflict (id) do update set
+  public = excluded.public,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "course_covers_public_read" on storage.objects;
+create policy "course_covers_public_read"
+  on storage.objects for select
+  using (bucket_id = 'course-covers');
+
+drop policy if exists "course_covers_staff_insert" on storage.objects;
+create policy "course_covers_staff_insert"
+  on storage.objects for insert
+  to authenticated
+  with check (bucket_id = 'course-covers' and public.is_staff());
+
+drop policy if exists "course_covers_staff_update" on storage.objects;
+create policy "course_covers_staff_update"
+  on storage.objects for update
+  to authenticated
+  using (bucket_id = 'course-covers' and public.is_staff());
+
+drop policy if exists "course_covers_staff_delete" on storage.objects;
+create policy "course_covers_staff_delete"
+  on storage.objects for delete
+  to authenticated
+  using (bucket_id = 'course-covers' and public.is_staff());

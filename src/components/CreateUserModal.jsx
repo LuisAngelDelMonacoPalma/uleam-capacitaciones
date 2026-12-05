@@ -5,7 +5,7 @@ import { GENDERS } from '../data/seed';
 import { useCountries } from '../hooks/useCountries';
 import { useForm } from '../hooks/useForm';
 import { getTodayISO } from '../utils/dates';
-import { createUserSchema, USER_ROLES } from '../validation/schemas';
+import { CREATABLE_USER_ROLES, createUserSchema } from '../validation/schemas';
 import Field, { inputClass } from './Field';
 import Modal from './Modal';
 
@@ -139,7 +139,7 @@ export default function CreateUserModal({ onClose }) {
             <Field {...fieldProps('role')}>
               {(a11y) => (
                 <select {...a11y} {...bind('role')} className={inputClass(form.errors.role, 'bg-white')}>
-                  {USER_ROLES.map((r) => (
+                  {CREATABLE_USER_ROLES.map((r) => (
                     <option key={r.value} value={r.value}>{r.label}</option>
                   ))}
                 </select>

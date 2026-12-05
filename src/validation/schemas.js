@@ -28,6 +28,11 @@ export const USER_ROLES = [
   { value: 'admin', label: 'Administrador' },
 ];
 
+export const CREATABLE_USER_ROLES = [
+  { value: 'estudiante', label: 'Estudiante' },
+  { value: 'instructor', label: 'Instructor' },
+];
+
 export const loginSchema = {
   email: {
     label: 'Correo institucional',
@@ -181,8 +186,8 @@ export const createUserSchema = {
   },
   role: {
     label: 'Rol en la plataforma',
-    rules: [required, oneOf(USER_ROLES.map((r) => r.value))],
-    hint: 'Define los permisos del usuario.',
+    rules: [required, oneOf(CREATABLE_USER_ROLES.map((r) => r.value))],
+    hint: 'Define los permisos del usuario (Estudiante o Instructor).',
     example: 'Estudiante',
   },
   dni: {

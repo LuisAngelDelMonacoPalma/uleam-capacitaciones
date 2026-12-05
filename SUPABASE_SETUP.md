@@ -28,7 +28,7 @@ Sigue estos pasos en tu proyecto gratuito de [Supabase](https://supabase.com) pa
 ## 4. Configurar Supabase Auth para creación inmediata de usuarios por el Administrador
 1. Ve a **Authentication > Providers > Email**.
 2. Para que las cuentas que cree el Administrador desde el Panel Admin puedan iniciar sesión de inmediato sin esperar confirmación por correo, desactiva **Confirm email** (o mantenlo activo si prefieres que cada usuario confirme su correo antes de entrar).
-3. *(Opcional recomendado)* Si quieres evitar registros públicos por fuera del Panel Admin y usar envío directo desde el Dashboard, ten en cuenta que desde el navegador del Administrador el proyecto usa `signUp` con un cliente efímero + RLS `is_admin()` para asignar el rol. Si desactivas **Confirm email**, el Administrador puede crear estudiantes, instructores y administradores listos para usar al instante.
+3. *(Opcional recomendado)* Desde el Panel Admin el administrador puede crear y eliminar cuentas de **estudiantes** e **instructores**; los administradores solo pueden crearse o modificarse directamente desde el panel de Supabase por seguridad.
 
 ## 5. Crear el primer usuario Administrador
 Como la plataforma no permite auto-registro público, crea tu primer Administrador desde el panel de Supabase:
@@ -43,7 +43,7 @@ Como la plataforma no permite auto-registro público, crea tu primer Administrad
        phone = '0999999999'
    where email = 'admin@uleam.edu.ec';
    ```
-4. Inicia sesión en la plataforma web con ese correo y contraseña. Desde el **Panel Admin > Usuarios > Crear usuario** ya podrás crear estudiantes, instructores y otros administradores normalmente.
+4. Inicia sesión en la plataforma web con ese correo y contraseña. Desde el **Panel Admin > Usuarios > Crear usuario** ya podrás crear estudiantes e instructores normalmente.
 
 ## 6. Nota sobre el límite del plan gratis (50 MB)
 En el plan gratuito de Supabase Storage el límite máximo por archivo es **50 MB**.

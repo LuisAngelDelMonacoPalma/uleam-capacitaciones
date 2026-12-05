@@ -1,5 +1,11 @@
 export const MAX_FILE_SIZE_MB = 50;
 export const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024;
+export const MAX_COVER_SIZE_MB = 10;
+export const MAX_COVER_SIZE_BYTES = MAX_COVER_SIZE_MB * 1024 * 1024;
+
+export const COVER_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp'];
+export const COVER_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+export const COVER_ACCEPT = [...COVER_MIME_TYPES, ...COVER_EXTENSIONS].join(',');
 
 export const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.ogg', '.mov'];
 export const VIDEO_MIME_TYPES = ['video/mp4', 'video/webm', 'video/ogg', 'video/quicktime'];
@@ -20,6 +26,22 @@ export const RESOURCE_ACCEPT = [...RESOURCE_MIME_TYPES, ...RESOURCE_EXTENSIONS].
 function getExtension(fileName = '') {
   const idx = fileName.lastIndexOf('.');
   return idx >= 0 ? fileName.slice(idx).toLowerCase() : '';
+}
+
+export function validateCoverFile(file) {
+  if (!file) return 'Selecciona una imagen de portada.';
+  const ext = getExtension(file.name);
+  const mime = (file.type || '').toLowerCase();
+  const validExt = COVER_EXTENSIONS.includes(ext);
+  const validMime = !mime || mime === 'application/octet-stream' || COVER_MIME_TYPES.includes(mime);
+
+  if (!validExt || !validMime) {
+    return 'Formato no permitido para portada. Usa JPG, PNG o WebP.';
+  }
+  if (file.size > MAX_COVER_SIZE_BYTES) {
+    return `La imagen supera el límite de ${MAX_COVER_SIZE_MB} MB.`;
+  }
+  return '';
 }
 
 export function validateVideoFile(file) {

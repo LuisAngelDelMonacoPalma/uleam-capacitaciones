@@ -5,7 +5,7 @@ import { GENDERS } from '../data/seed';
 import { useCountries } from '../hooks/useCountries';
 import { useForm } from '../hooks/useForm';
 import { getTodayISO } from '../utils/dates';
-import { profileSchema, USER_ROLES } from '../validation/schemas';
+import { CREATABLE_USER_ROLES, profileSchema } from '../validation/schemas';
 import Avatar from './Avatar';
 import Field, { inputClass } from './Field';
 import Modal from './Modal';
@@ -20,12 +20,16 @@ const SOURCE_LABEL = {
 const LOCKED_CLASS = 'bg-gray-100 text-gray-500 cursor-not-allowed';
 
 /* Perfil de usuario. El correo institucional y la cédula se muestran pero no se pueden modificar.
-   Un administrador editando a otro usuario también puede ajustar su rol o estado. */
+   Un administrador editando a otro usuario no administrador puede ajustar su rol (estudiante/instructor) o estado.
+   Un administrador no puede modificar el perfil de otro administrador. */
 export default function ProfileModal({ userId, onClose }) {
   const { currentUser, users, updateUser } = useApp();
   const { showToast } = useToast();
   const user = users.find((u) => u.id === userId);
-  const canManageRole = currentUser?.role === 'admin' && currentUser?.id !== userId;
+
+  const isOtherAdmin = Boolean(user && currentUser?.role === 'admin' && user.role === 'admin' && user.id !== currentUser.id);
+  const canEdit = Boolean(user && !isOtherAdmin && (currentUser?.id === user.id || currentUser?.role === 'admin'));
+  const canManageRole = Boolean(user && currentUser?.role === 'admin' && currentUser?.id !== userId && user.role !== 'admin');
 
   const { countries, source } = useCountries();
   const form = useForm(
@@ -44,6 +48,8 @@ export default function ProfileModal({ userId, onClose }) {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (!canEdit) return;
+
     const errors = form.validateAll();
     const firstInvalid = EDITABLE.find((name) => errors[name]);
     if (firstInvalid) {
@@ -70,24 +76,28 @@ export default function ProfileModal({ userId, onClose }) {
 
   const bind = (name) => ({
     value: form.values[name],
-    onChange: (event) => form.setValue(name, event.target.value),
-    onBlur: () => form.onBlur(name),
+    onChange: canEdit ? (event) => form.setValue(name, event.target.value) : undefined,
+    onBlur: canEdit ? () => form.onBlur(name) : undefined,
+    readOnly: !canEdit,
+    disabled: !canEdit,
   });
 
   const fieldProps = (name) => ({
     id: `prof-${name}`,
     label: profileSchema[name].label,
-    hint: profileSchema[name].hint,
-    example: profileSchema[name].example,
-    error: form.errors[name],
+    hint: canEdit ? profileSchema[name].hint : undefined,
+    example: canEdit ? profileSchema[name].example : undefined,
+    error: canEdit ? form.errors[name] : '',
   });
+
+  const editableClass = (error, extra = '') => (canEdit ? inputClass(error, extra) : inputClass('', LOCKED_CLASS));
 
   return (
     <Modal onClose={saving ? undefined : onClose} labelledBy="profile-title">
       <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden border border-gray-200">
         <div className="bg-uleam-red text-white p-4 flex justify-between items-center">
           <h3 id="profile-title" className="font-bold text-base flex items-center gap-2">
-            <i className="fa-solid fa-user-gear"></i> Perfil de Usuario / Editor
+            <i className="fa-solid fa-user-gear"></i> {canEdit ? 'Perfil de Usuario / Editor' : 'Perfil de Administrador (Solo lectura)'}
           </h3>
           <button type="button" disabled={saving} onClick={onClose} className="text-white hover:text-gray-200 text-lg disabled:opacity-50" aria-label="Cerrar perfil">
             <i className="fa-solid fa-xmark"></i>
@@ -95,6 +105,13 @@ export default function ProfileModal({ userId, onClose }) {
         </div>
 
         <form onSubmit={handleSubmit} noValidate className="p-6 space-y-4 max-h-[80vh] overflow-y-auto text-sm">
+          {isOtherAdmin && (
+            <p className="text-xs bg-amber-50 border border-amber-200 text-amber-800 rounded-md px-3 py-2 flex items-center gap-2">
+              <i className="fa-solid fa-lock"></i>
+              <span>Los datos de otro usuario administrador son de solo lectura y no pueden modificarse.</span>
+            </p>
+          )}
+
           <div className="flex items-center space-x-4">
             <Avatar name={user.name} className="w-16 h-16 text-2xl border-2 border-uleam-red" />
             <div>
@@ -110,7 +127,7 @@ export default function ProfileModal({ userId, onClose }) {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Field {...fieldProps('name')}>
-              {(a11y) => <input type="text" {...a11y} {...bind('name')} className={inputClass(form.errors.name)} />}
+              {(a11y) => <input type="text" {...a11y} {...bind('name')} className={editableClass(form.errors.name)} />}
             </Field>
 
             {/* Solo lectura */}
@@ -121,7 +138,7 @@ export default function ProfileModal({ userId, onClose }) {
             </Field>
 
             <Field {...fieldProps('phone')}>
-              {(a11y) => <input type="tel" inputMode="numeric" {...a11y} {...bind('phone')} className={inputClass(form.errors.phone)} />}
+              {(a11y) => <input type="tel" inputMode="numeric" {...a11y} {...bind('phone')} className={editableClass(form.errors.phone)} />}
             </Field>
 
             {/* Solo lectura */}
@@ -136,7 +153,7 @@ export default function ProfileModal({ userId, onClose }) {
                 <Field id="prof-role" label="Rol en la plataforma">
                   {(a11y) => (
                     <select {...a11y} value={role} onChange={(event) => setRole(event.target.value)} className={inputClass('', 'bg-white')}>
-                      {USER_ROLES.map((r) => (
+                      {CREATABLE_USER_ROLES.map((r) => (
                         <option key={r.value} value={r.value}>{r.label}</option>
                       ))}
                     </select>
@@ -157,36 +174,36 @@ export default function ProfileModal({ userId, onClose }) {
             <Field {...fieldProps('country')}>
               {(a11y) => (
                 <>
-                  <select {...a11y} {...bind('country')} className={inputClass(form.errors.country, 'bg-white')}>
+                  <select {...a11y} {...bind('country')} className={editableClass(form.errors.country, 'bg-white')}>
                     <option value="">Seleccione...</option>
                     {countryOptions.map((name) => (
                       <option key={name} value={name}>{name}</option>
                     ))}
                   </select>
-                  <p data-testid="countries-source" className="text-[10px] text-gray-400 mt-0.5">{SOURCE_LABEL[source]}</p>
+                  {canEdit && <p data-testid="countries-source" className="text-[10px] text-gray-400 mt-0.5">{SOURCE_LABEL[source]}</p>}
                 </>
               )}
             </Field>
 
             <Field {...fieldProps('nationality')}>
-              {(a11y) => <input type="text" {...a11y} {...bind('nationality')} className={inputClass(form.errors.nationality)} />}
+              {(a11y) => <input type="text" {...a11y} {...bind('nationality')} className={editableClass(form.errors.nationality)} />}
             </Field>
 
             <Field {...fieldProps('address')}>
-              {(a11y) => <input type="text" {...a11y} {...bind('address')} className={inputClass(form.errors.address)} />}
+              {(a11y) => <input type="text" {...a11y} {...bind('address')} className={editableClass(form.errors.address)} />}
             </Field>
 
             <Field {...fieldProps('personalEmail')}>
-              {(a11y) => <input type="email" {...a11y} {...bind('personalEmail')} className={inputClass(form.errors.personalEmail)} />}
+              {(a11y) => <input type="email" {...a11y} {...bind('personalEmail')} className={editableClass(form.errors.personalEmail)} />}
             </Field>
 
             <Field {...fieldProps('dob')}>
-              {(a11y) => <input type="date" max={getTodayISO()} {...a11y} {...bind('dob')} className={inputClass(form.errors.dob)} />}
+              {(a11y) => <input type="date" max={getTodayISO()} {...a11y} {...bind('dob')} className={editableClass(form.errors.dob)} />}
             </Field>
 
             <Field {...fieldProps('gender')}>
               {(a11y) => (
-                <select {...a11y} {...bind('gender')} className={inputClass(form.errors.gender, 'bg-white')}>
+                <select {...a11y} {...bind('gender')} className={editableClass(form.errors.gender, 'bg-white')}>
                   <option value="">Seleccione...</option>
                   {GENDERS.map((gender) => (
                     <option key={gender} value={gender}>{gender}</option>
@@ -197,10 +214,14 @@ export default function ProfileModal({ userId, onClose }) {
           </div>
 
           <div className="flex justify-end gap-2 pt-4 border-t">
-            <button type="button" disabled={saving} onClick={onClose} className="px-4 py-2 border text-gray-600 rounded text-xs font-bold disabled:opacity-50">Cancelar</button>
-            <button type="submit" disabled={saving} className="px-4 py-2 bg-uleam-red hover:bg-uleam-redHover disabled:opacity-60 text-white rounded text-xs font-bold shadow">
-              {saving ? 'Guardando...' : 'Guardar cambios'}
+            <button type="button" disabled={saving} onClick={onClose} className="px-4 py-2 border text-gray-600 rounded text-xs font-bold disabled:opacity-50">
+              {canEdit ? 'Cancelar' : 'Cerrar'}
             </button>
+            {canEdit && (
+              <button type="submit" disabled={saving} className="px-4 py-2 bg-uleam-red hover:bg-uleam-redHover disabled:opacity-60 text-white rounded text-xs font-bold shadow">
+                {saving ? 'Guardando...' : 'Guardar cambios'}
+              </button>
+            )}
           </div>
         </form>
       </div>

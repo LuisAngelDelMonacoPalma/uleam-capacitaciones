@@ -115,6 +115,9 @@ export async function updateProfileRow(userId, changes) {
 }
 
 export async function createPlatformUser(userData) {
+  if (userData.role === 'admin') {
+    throw new Error('No está permitido crear usuarios administradores.');
+  }
   const client = assertClient();
   const authClient = createEphemeralAuthClient();
   if (!authClient) throw new Error('Supabase no está configurado.');
@@ -173,6 +176,12 @@ export async function createPlatformUser(userData) {
   return mapProfileRow(profileData);
 }
 
+export async function deletePlatformUser(userId) {
+  const client = assertClient();
+  const { error } = await client.rpc('admin_delete_user', { target_user_id: userId });
+  if (error) throw error;
+}
+
 export async function upsertCourseRow(course) {
   const client = assertClient();
   const payload = {
@@ -189,8 +198,19 @@ export async function upsertCourseRow(course) {
   };
 
   const { data, error } = await client.from('courses').upsert(payload, { onConflict: 'id' }).select('*').single();
-  if (error) throw error;
+  if (error) {
+    if (error.code === '23505') {
+      throw new Error('Ya existe un curso con ese nombre.');
+    }
+    throw error;
+  }
   return mapCourseRow(data);
+}
+
+export async function deleteCourseRow(courseId) {
+  const client = assertClient();
+  const { error } = await client.from('courses').delete().eq('id', courseId);
+  if (error) throw error;
 }
 
 export async function patchCourseRow(courseId, changes) {

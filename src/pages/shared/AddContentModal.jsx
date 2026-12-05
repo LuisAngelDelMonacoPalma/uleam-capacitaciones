@@ -5,6 +5,7 @@ import { useToast } from '../../context/ToastContext';
 import { useForm } from '../../hooks/useForm';
 import { removeCourseFile, RESOURCES_BUCKET, uploadCourseFile, VIDEOS_BUCKET } from '../../services/supabaseStorage';
 import { uid } from '../../utils/ids';
+import { normalizeName, validateQuizQuestions } from '../../utils/quiz';
 import {
   formatFileSize,
   RESOURCE_ACCEPT,
@@ -14,11 +15,12 @@ import {
   VIDEO_ACCEPT,
 } from '../../validation/files';
 import { contentItemSchema } from '../../validation/schemas';
+import QuizEditorFields, { createEmptyQuestion } from './QuizEditorFields';
 
 const TYPES = [
   { value: 'leccion', icon: 'fa-video', box: 'bg-red-100 text-uleam-red', title: 'Lección (Video / Clase)', text: 'Sube un video explicativo de la clase', label: 'la lección' },
   { value: 'recurso', icon: 'fa-file-arrow-down', box: 'bg-blue-100 text-blue-600', title: 'Recurso (Archivo o Enlace Web)', text: 'Word, Excel, PDF, JPG, PNG o enlace externo (Drive)', label: 'el recurso' },
-  { value: 'evaluacion', icon: 'fa-list-check', box: 'bg-green-100 text-uleam-green', title: 'Evaluación (Cuestionario)', text: 'Prueba de conocimientos con preguntas', label: 'la evaluación' },
+  { value: 'evaluacion', icon: 'fa-list-check', box: 'bg-green-100 text-uleam-green', title: 'Evaluación (Cuestionario)', text: 'Cuestionario de selección múltiple (mínimo 5 preguntas)', label: 'la evaluación' },
 ];
 
 function stripExtension(name = '') {
@@ -26,13 +28,21 @@ function stripExtension(name = '') {
   return idx > 0 ? name.slice(0, idx) : name;
 }
 
-// Agregar o editar un elemento dentro de un módulo (lección con video, recurso con archivo/enlace o evaluación)
-export default function AddContentModal({ courseId, initialItem = null, onSave, onClose }) {
+// Agregar o editar un elemento dentro de un módulo (lección, recurso o cuestionario)
+export default function AddContentModal({
+  courseId,
+  initialItem = null,
+  existingItemTitles = [],
+  canAddQuiz = true,
+  onSave,
+  onClose,
+}) {
   const { showToast } = useToast();
   const isEditing = Boolean(initialItem);
 
   const [type, setType] = useState(initialItem?.type ?? null);
   const form = useForm({ title: initialItem?.title ?? '' }, contentItemSchema);
+  const [duplicateError, setDuplicateError] = useState('');
 
   const [selectedFile, setSelectedFile] = useState(null);
   const [fileError, setFileError] = useState('');
@@ -43,9 +53,37 @@ export default function AddContentModal({ courseId, initialItem = null, onSave, 
   const [externalUrl, setExternalUrl] = useState(initialItem?.externalUrl ?? '');
   const [urlError, setUrlError] = useState('');
 
+  const [questions, setQuestions] = useState(() =>
+    initialItem?.type === 'evaluacion' && Array.isArray(initialItem.questions)
+      ? JSON.parse(JSON.stringify(initialItem.questions))
+      : [createEmptyQuestion()],
+  );
+  const [quizError, setQuizError] = useState('');
+
   const [uploading, setUploading] = useState(false);
 
   const selected = TYPES.find((t) => t.value === type);
+
+  const validateTitleWithUniqueness = () => {
+    const errors = form.validateAll();
+    if (Object.keys(errors).length > 0) return false;
+    const norm = normalizeName(form.values.title);
+    if (existingItemTitles.includes(norm)) {
+      setDuplicateError('Ya existe un elemento con este nombre en el curso.');
+      return false;
+    }
+    setDuplicateError('');
+    return true;
+  };
+
+  const handleTitleChange = (value) => {
+    form.setValue('title', value);
+    if (existingItemTitles.includes(normalizeName(value))) {
+      setDuplicateError('Ya existe un elemento con este nombre en el curso.');
+    } else {
+      setDuplicateError('');
+    }
+  };
 
   const handleVideoChange = (event) => {
     const file = event.target.files?.[0] ?? null;
@@ -57,7 +95,7 @@ export default function AddContentModal({ courseId, initialItem = null, onSave, 
     const err = validateVideoFile(file);
     setFileError(err);
     if (!err && !form.values.title.trim()) {
-      form.setValue('title', stripExtension(file.name).slice(0, 80));
+      handleTitleChange(stripExtension(file.name).slice(0, 80));
     }
   };
 
@@ -71,7 +109,7 @@ export default function AddContentModal({ courseId, initialItem = null, onSave, 
     const err = validateResourceFile(file);
     setFileError(err);
     if (!err && !form.values.title.trim()) {
-      form.setValue('title', file.name.slice(0, 80));
+      handleTitleChange(file.name.slice(0, 80));
     }
   };
 
@@ -81,15 +119,37 @@ export default function AddContentModal({ courseId, initialItem = null, onSave, 
     setUrlError('');
   };
 
+  const handleSaveQuizDraft = () => {
+    if (!validateTitleWithUniqueness()) return;
+    onSave({
+      id: initialItem?.id ?? uid('i'),
+      type: 'evaluacion',
+      title: form.getCleanValues().title,
+      isDraft: true,
+      questions,
+    });
+  };
+
   const handleSubmit = async (event) => {
     event.preventDefault();
-    const errors = form.validateAll();
-    if (Object.keys(errors).length > 0) return;
+    if (!validateTitleWithUniqueness()) return;
 
     const cleanTitle = form.getCleanValues().title;
 
     if (type === 'evaluacion') {
-      onSave({ id: initialItem?.id ?? uid('i'), type: 'evaluacion', title: cleanTitle });
+      const qErr = validateQuizQuestions(questions);
+      if (qErr) {
+        setQuizError(qErr);
+        return;
+      }
+      setQuizError('');
+      onSave({
+        id: initialItem?.id ?? uid('i'),
+        type: 'evaluacion',
+        title: cleanTitle,
+        isDraft: false,
+        questions,
+      });
       return;
     }
 
@@ -223,24 +283,41 @@ export default function AddContentModal({ courseId, initialItem = null, onSave, 
     }
   };
 
+  const titleError = form.errors.title || duplicateError;
+
   return (
     <Modal onClose={uploading ? undefined : onClose} labelledBy="add-content-title">
-      <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full p-6 space-y-4 border border-gray-200 max-h-[90vh] overflow-y-auto">
+      <div className={`bg-white rounded-xl shadow-2xl w-full p-6 space-y-4 border border-gray-200 max-h-[92vh] overflow-y-auto ${type === 'evaluacion' ? 'max-w-3xl' : 'max-w-lg'}`}>
         {!selected ? (
           <>
             <h3 id="add-content-title" className="font-bold text-base text-gray-800 border-b pb-2">Elija un elemento para agregar</h3>
             <div className="grid grid-cols-1 gap-3">
-              {TYPES.map((t) => (
-                <button key={t.value} type="button" onClick={() => setType(t.value)} className="p-3 border rounded-lg hover:bg-gray-50 flex items-center space-x-3 text-left">
-                  <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${t.box}`}>
-                    <i className={`fa-solid ${t.icon}`}></i>
-                  </div>
-                  <div>
-                    <p className="font-bold text-sm text-gray-800">{t.title}</p>
-                    <p className="text-xs text-gray-500">{t.text}</p>
-                  </div>
-                </button>
-              ))}
+              {TYPES.map((t) => {
+                const disabled = t.value === 'evaluacion' && !canAddQuiz;
+                return (
+                  <button
+                    key={t.value}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => setType(t.value)}
+                    className={`p-3 border rounded-lg flex items-center space-x-3 text-left transition ${
+                      disabled ? 'opacity-50 cursor-not-allowed bg-gray-50' : 'hover:bg-gray-50'
+                    }`}
+                  >
+                    <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${t.box}`}>
+                      <i className={`fa-solid ${t.icon}`}></i>
+                    </div>
+                    <div>
+                      <p className="font-bold text-sm text-gray-800">{t.title}</p>
+                      <p className="text-xs text-gray-500">
+                        {disabled
+                          ? 'Primero agrega al menos una lección o un recurso en este módulo.'
+                          : t.text}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
             <button type="button" onClick={onClose} className="w-full py-2 border rounded-lg text-xs font-bold text-gray-600">Cancelar</button>
           </>
@@ -250,16 +327,16 @@ export default function AddContentModal({ courseId, initialItem = null, onSave, 
               {isEditing ? `Editar ${selected.label}` : `Agregar ${selected.label}`}
             </h3>
 
-            <Field id="content-title" label="Título" error={form.errors.title} hint={contentItemSchema.title.hint} example={contentItemSchema.title.example}>
+            <Field id="content-title" label="Título" error={titleError} hint={contentItemSchema.title.hint} example={contentItemSchema.title.example}>
               {(a11y) => (
                 <input
                   type="text"
                   autoFocus
                   {...a11y}
                   value={form.values.title}
-                  onChange={(event) => form.setValue('title', event.target.value)}
+                  onChange={(event) => handleTitleChange(event.target.value)}
                   onBlur={() => form.onBlur('title')}
-                  className={inputClass(form.errors.title)}
+                  className={inputClass(titleError)}
                 />
               )}
             </Field>
@@ -386,9 +463,31 @@ export default function AddContentModal({ courseId, initialItem = null, onSave, 
               </div>
             )}
 
-            <div className="flex justify-between gap-2 pt-2 border-t">
+            {type === 'evaluacion' && (
+              <QuizEditorFields
+                questions={questions}
+                onChange={(next) => {
+                  setQuestions(next);
+                  setQuizError('');
+                }}
+                error={quizError}
+              />
+            )}
+
+            <div className="flex flex-wrap justify-between gap-2 pt-2 border-t">
               {!isEditing ? (
-                <button type="button" disabled={uploading} onClick={() => { setType(null); setFileError(''); setUrlError(''); setSelectedFile(null); }} className="px-4 py-2 border rounded-lg text-xs font-bold text-gray-600 disabled:opacity-50">
+                <button
+                  type="button"
+                  disabled={uploading}
+                  onClick={() => {
+                    setType(null);
+                    setFileError('');
+                    setUrlError('');
+                    setQuizError('');
+                    setSelectedFile(null);
+                  }}
+                  className="px-4 py-2 border rounded-lg text-xs font-bold text-gray-600 disabled:opacity-50"
+                >
                   Volver
                 </button>
               ) : (
@@ -396,10 +495,30 @@ export default function AddContentModal({ courseId, initialItem = null, onSave, 
                   Cancelar
                 </button>
               )}
-              <button type="submit" disabled={uploading} className="px-4 py-2 bg-uleam-red hover:bg-uleam-redHover disabled:opacity-60 text-white rounded-lg text-xs font-bold shadow flex items-center gap-1.5">
-                {uploading && <i className="fa-solid fa-spinner fa-spin"></i>}
-                <span>{uploading ? 'Subiendo archivo...' : isEditing ? 'Guardar cambios' : 'Agregar'}</span>
-              </button>
+
+              <div className="flex flex-wrap gap-2">
+                {type === 'evaluacion' && (
+                  <button
+                    type="button"
+                    onClick={handleSaveQuizDraft}
+                    className="px-4 py-2 bg-gray-600 hover:bg-gray-700 text-white rounded-lg text-xs font-bold"
+                  >
+                    Guardar borrador
+                  </button>
+                )}
+                <button type="submit" disabled={uploading} className="px-4 py-2 bg-uleam-red hover:bg-uleam-redHover disabled:opacity-60 text-white rounded-lg text-xs font-bold shadow flex items-center gap-1.5">
+                  {uploading && <i className="fa-solid fa-spinner fa-spin"></i>}
+                  <span>
+                    {uploading
+                      ? 'Subiendo archivo...'
+                      : type === 'evaluacion'
+                        ? 'Guardar cuestionario'
+                        : isEditing
+                          ? 'Guardar cambios'
+                          : 'Agregar'}
+                  </span>
+                </button>
+              </div>
             </div>
           </form>
         )}

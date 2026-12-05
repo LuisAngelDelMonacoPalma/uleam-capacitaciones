@@ -4,6 +4,8 @@ import { isSupabaseConfigured, supabase } from '../services/supabase';
 import {
   clearNotificationsForUser,
   createPlatformUser,
+  deleteCourseRow,
+  deletePlatformUser,
   fetchPlatformData,
   fetchProfile,
   insertEnrollmentRow,
@@ -13,7 +15,9 @@ import {
   updateProfileRow,
   upsertCourseRow,
 } from '../services/supabaseDb';
+import { cleanupCourseStorage } from '../services/supabaseStorage';
 import { calcProgress } from '../utils/progress';
+import { normalizeName, pickBetterQuizScore } from '../utils/quiz';
 
 const AppContext = createContext(null);
 
@@ -159,17 +163,46 @@ export function AppProvider({ children }) {
 
   /* ---------- Usuarios ---------- */
   const createUser = async (userData) => {
+    if (userData.role === 'admin') {
+      throw new Error('No está permitido crear usuarios administradores.');
+    }
     const created = await createPlatformUser(userData);
     setUsers((prev) => [...prev, created].sort((a, b) => a.name.localeCompare(b.name)));
     return created;
   };
 
+  const deleteUser = async (userId) => {
+    if (!currentUser || currentUser.role !== 'admin') {
+      throw new Error('Solo un administrador puede eliminar usuarios.');
+    }
+    if (userId === currentUser.id) {
+      throw new Error('No puedes eliminar tu propia cuenta.');
+    }
+    const target = users.find((u) => u.id === userId);
+    if (target?.role === 'admin') {
+      throw new Error('No está permitido eliminar a otro usuario administrador.');
+    }
+    await deletePlatformUser(userId);
+    setUsers((prev) => prev.filter((u) => u.id !== userId));
+    setEnrollments((prev) => prev.filter((e) => e.userId !== userId));
+    setCourses((prev) => prev.map((c) => (c.instructorId === userId ? { ...c, instructorId: null } : c)));
+  };
+
   // El correo institucional, la cédula, el rol y el id nunca se modifican desde el perfil normal.
+  // Un administrador no puede modificar el perfil de otro administrador ni asignar el rol 'admin'.
   const updateUser = async (userId, changes) => {
     const isAdmin = currentUser?.role === 'admin';
+    const target = users.find((u) => u.id === userId);
+    if (isAdmin && target?.role === 'admin' && target.id !== currentUser.id) {
+      throw new Error('No está permitido modificar los datos de otro usuario administrador.');
+    }
     // eslint-disable-next-line no-unused-vars
     const { email, dni, id, role, status, ...profileOnly } = changes;
-    const allowed = isAdmin ? { ...profileOnly, ...(role ? { role } : {}), ...(status ? { status } : {}) } : profileOnly;
+    const safeRole = role && role !== 'admin' ? role : undefined;
+    const allowed =
+      isAdmin && userId !== currentUser.id
+        ? { ...profileOnly, ...(safeRole ? { role: safeRole } : {}), ...(status ? { status } : {}) }
+        : profileOnly;
     const updated = await updateProfileRow(userId, allowed);
     setUsers((prev) => prev.map((user) => (user.id === userId ? updated : user)));
     return updated;
@@ -235,11 +268,13 @@ export function AppProvider({ children }) {
     );
   };
 
-  const recordQuizScore = async (courseId, itemId, score) => {
+  const recordQuizScore = async (courseId, itemId, result) => {
     if (!currentUser) return;
     const enrollment = getEnrollment(currentUser.id, courseId);
     if (!enrollment) return;
-    const best = Math.max(enrollment.scores?.[itemId] ?? 0, score);
+    const normalized =
+      typeof result === 'object' ? result : { score: result, total: result, percentage: 100 };
+    const best = pickBetterQuizScore(enrollment.scores?.[itemId], normalized);
     const scores = { ...enrollment.scores, [itemId]: best };
 
     const updated = await updateEnrollmentRow(currentUser.id, courseId, { scores });
@@ -250,11 +285,32 @@ export function AppProvider({ children }) {
 
   /* ---------- Cursos ---------- */
   const saveCourse = async (course) => {
+    const duplicate = courses.some(
+      (c) => c.id !== course.id && normalizeName(c.title) === normalizeName(course.title),
+    );
+    if (duplicate) {
+      throw new Error('Ya existe un curso con ese nombre.');
+    }
     const saved = await upsertCourseRow(course);
     setCourses((prev) =>
       prev.some((c) => c.id === saved.id) ? prev.map((c) => (c.id === saved.id ? saved : c)) : [saved, ...prev],
     );
     return saved;
+  };
+
+  const deleteCourse = async (courseId) => {
+    const course = getCourse(courseId);
+    if (!course) throw new Error('Curso no encontrado.');
+    if (course.status !== 'BORRADOR') {
+      throw new Error('Solo se pueden eliminar cursos en estado Borrador.');
+    }
+    if (currentUser?.role !== 'admin' && course.instructorId !== currentUser?.id) {
+      throw new Error('No tienes permiso para eliminar este borrador.');
+    }
+    await deleteCourseRow(courseId);
+    await cleanupCourseStorage(course);
+    setCourses((prev) => prev.filter((c) => c.id !== courseId));
+    setEnrollments((prev) => prev.filter((e) => e.courseId !== courseId));
   };
 
   const patchCourse = async (courseId, changes) => {
@@ -307,6 +363,7 @@ export function AppProvider({ children }) {
     sendPasswordReset,
     updatePassword,
     createUser,
+    deleteUser,
     updateUser,
     addNotification,
     clearNotifications,
@@ -314,6 +371,7 @@ export function AppProvider({ children }) {
     completeItem,
     recordQuizScore,
     saveCourse,
+    deleteCourse,
     approveCourse,
     confirmDisableCourse,
     disableCourse,

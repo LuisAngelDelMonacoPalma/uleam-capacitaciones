@@ -1,27 +1,36 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import Field, { inputClass } from '../../components/Field';
+import Modal from '../../components/Modal';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { CATEGORIES, DEFAULT_COVER } from '../../data/seed';
 import { useForm } from '../../hooks/useForm';
-import { removeCourseFile, RESOURCES_BUCKET, VIDEOS_BUCKET } from '../../services/supabaseStorage';
+import {
+  COVERS_BUCKET,
+  extractStoragePath,
+  removeCourseFile,
+  RESOURCES_BUCKET,
+  uploadCourseFile,
+  VIDEOS_BUCKET,
+} from '../../services/supabaseStorage';
 import { courseCover } from '../../utils/cover';
 import { uid } from '../../utils/ids';
+import { normalizeName, validateQuizQuestions } from '../../utils/quiz';
 import { homePathFor } from '../../utils/routes';
-import { formatFileSize, getResourceMeta } from '../../validation/files';
+import { COVER_ACCEPT, formatFileSize, getResourceMeta, validateCoverFile } from '../../validation/files';
 import { validateField } from '../../validation/rules';
 import { courseSchema, moduleTitleSchema } from '../../validation/schemas';
 import AddContentModal from './AddContentModal';
 
 const FIELDS = Object.keys(courseSchema);
 
-const newCourse = (user) => ({
+const newCourse = (user, instructors) => ({
   id: uid('c'),
   title: '',
   category: 'Programación',
-  instructorId: user.id,
-  instructorName: user.name,
+  instructorId: user.role === 'admin' ? (instructors[0]?.id ?? '') : user.id,
+  instructorName: user.role === 'admin' ? (instructors[0]?.name ?? '') : user.name,
   description: '',
   cover: DEFAULT_COVER,
   status: 'BORRADOR',
@@ -33,6 +42,23 @@ function cleanupItemFile(item) {
   if (!item?.filePath) return;
   const bucket = item.type === 'leccion' ? VIDEOS_BUCKET : RESOURCES_BUCKET;
   removeCourseFile(bucket, item.filePath);
+}
+
+function reorderList(list, fromId, toId) {
+  const fromIndex = list.findIndex((item) => item.id === fromId);
+  const toIndex = list.findIndex((item) => item.id === toId);
+  if (fromIndex === -1 || toIndex === -1 || fromIndex === toIndex) return list;
+  const copy = [...list];
+  const [moved] = copy.splice(fromIndex, 1);
+  copy.splice(toIndex, 0, moved);
+  return copy;
+}
+
+function nextModuleTitle(existingModules) {
+  const used = new Set(existingModules.map((m) => normalizeName(m.title)));
+  let n = existingModules.length + 1;
+  while (used.has(normalizeName(`Módulo ${n}`))) n += 1;
+  return `Módulo ${n}`;
 }
 
 function ItemBadge({ item }) {
@@ -64,7 +90,37 @@ function ItemBadge({ item }) {
     }
     return <span className="text-[11px] text-gray-400">Sin adjunto</span>;
   }
-  return <span className="text-[11px] text-uleam-green">Cuestionario</span>;
+  const qCount = item.questions?.length ?? 0;
+  return (
+    <span className={`text-[11px] flex items-center gap-1.5 ${item.isDraft ? 'text-amber-700 font-semibold' : 'text-uleam-green'}`}>
+      <span>Cuestionario ({qCount} {qCount === 1 ? 'pregunta' : 'preguntas'})</span>
+      {item.isDraft && <span className="bg-amber-100 text-amber-800 text-[10px] px-1.5 py-0.5 rounded font-bold">BORRADOR</span>}
+    </span>
+  );
+}
+
+function DeleteDraftModal({ title, deleting, onCancel, onConfirm }) {
+  return (
+    <Modal onClose={deleting ? undefined : onCancel} labelledBy="delete-draft-title">
+      <div className="bg-white rounded-xl shadow-2xl max-w-sm w-full p-6 text-center space-y-4 border border-gray-200">
+        <div className="w-12 h-12 rounded-full bg-red-100 text-uleam-red flex items-center justify-center mx-auto text-xl">
+          <i className="fa-solid fa-trash-can"></i>
+        </div>
+        <h3 id="delete-draft-title" className="text-lg font-bold text-gray-800">¿Eliminar borrador?</h3>
+        <p className="text-xs text-gray-600">
+          Se eliminará permanentemente el borrador <strong>{title}</strong> y sus archivos adjuntos.
+        </p>
+        <div className="flex justify-center gap-3 pt-2">
+          <button type="button" disabled={deleting} onClick={onCancel} className="px-4 py-2 border rounded-lg text-xs font-bold text-gray-600 disabled:opacity-50">
+            Cancelar
+          </button>
+          <button type="button" disabled={deleting} onClick={onConfirm} className="px-4 py-2 bg-uleam-red hover:bg-uleam-redHover text-white rounded-lg text-xs font-bold shadow disabled:opacity-60">
+            {deleting ? 'Eliminando...' : 'Sí, eliminar'}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
 }
 
 // Cada curso (o curso nuevo) abre con su propio estado de edición
@@ -74,39 +130,120 @@ export default function CourseEditorPage() {
 }
 
 function CourseEditor({ courseId }) {
-  const { currentUser, users, getCourse, saveCourse, addNotification, requestDisableCourse } = useApp();
+  const { currentUser, users, courses, getCourse, saveCourse, deleteCourse, addNotification, requestDisableCourse } = useApp();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
   const existing = courseId ? getCourse(courseId) : null;
   const isAdmin = currentUser.role === 'admin';
+  const instructors = users.filter((u) => u.role === 'instructor');
 
-  // Copia de trabajo: los cambios solo se guardan al pulsar un botón de guardado
-  const [draft] = useState(() => (existing ? JSON.parse(JSON.stringify(existing)) : newCourse(currentUser)));
+  const [draft] = useState(() => (existing ? JSON.parse(JSON.stringify(existing)) : newCourse(currentUser, instructors)));
   const form = useForm({ title: draft.title, category: draft.category, description: draft.description }, courseSchema);
-  const [instructorId, setInstructorId] = useState(draft.instructorId);
+  const [titleDupError, setTitleDupError] = useState('');
+  const [instructorId, setInstructorId] = useState(() => {
+    if (!isAdmin) return draft.instructorId;
+    const valid = instructors.some((u) => u.id === draft.instructorId);
+    return valid ? draft.instructorId : (instructors[0]?.id ?? '');
+  });
+  const [instructorError, setInstructorError] = useState('');
+
+  const [cover, setCover] = useState(draft.cover || DEFAULT_COVER);
+  const [coverFile, setCoverFile] = useState(null);
+  const [coverPreview, setCoverPreview] = useState('');
+  const [coverError, setCoverError] = useState('');
+
   const [modules, setModules] = useState(draft.modules);
   const [moduleErrors, setModuleErrors] = useState({});
   const [modalState, setModalState] = useState(null); // { moduleId, item: object | null }
   const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deletingDraft, setDeletingDraft] = useState(false);
+
+  // Drag & Drop state
+  const [armedModuleId, setArmedModuleId] = useState(null);
+  const [dragModuleId, setDragModuleId] = useState(null);
+  const [dropModuleId, setDropModuleId] = useState(null);
+  const [dragItem, setDragItem] = useState(null); // { moduleId, itemId }
+  const [dropItemId, setDropItemId] = useState(null);
+
+  useEffect(() => {
+    return () => {
+      if (coverPreview) URL.revokeObjectURL(coverPreview);
+    };
+  }, [coverPreview]);
 
   const home = homePathFor(currentUser.role);
   const notAllowed = existing && !isAdmin && existing.instructorId !== currentUser.id;
   if ((courseId && !existing) || notAllowed) return <Navigate to={home} replace />;
 
+  const checkCourseTitleUnique = (value) => {
+    const norm = normalizeName(value);
+    const dup = Boolean(norm) && courses.some((c) => c.id !== draft.id && normalizeName(c.title) === norm);
+    setTitleDupError(dup ? 'Ya existe un curso con ese nombre.' : '');
+    return !dup;
+  };
+
+  /* ---------- Portada ---------- */
+  const handleCoverChange = (event) => {
+    const file = event.target.files?.[0] ?? null;
+    if (!file) return;
+    const err = validateCoverFile(file);
+    if (err) {
+      setCoverError(err);
+      return;
+    }
+    setCoverError('');
+    if (coverPreview) URL.revokeObjectURL(coverPreview);
+    setCoverFile(file);
+    setCoverPreview(URL.createObjectURL(file));
+  };
+
+  const resetCoverToDefault = () => {
+    if (coverPreview) URL.revokeObjectURL(coverPreview);
+    setCoverFile(null);
+    setCoverPreview('');
+    setCoverError('');
+    setCover(DEFAULT_COVER);
+  };
+
   /* ---------- Módulos y contenido ---------- */
-  const addModule = () =>
-    setModules((prev) => [...prev, { id: uid('m'), title: `Módulo ${prev.length + 1}: Nuevo Módulo`, items: [] }]);
+  const computeModuleErrors = (nextModules) => {
+    const counts = {};
+    nextModules.forEach((m) => {
+      const key = normalizeName(m.title);
+      if (key) counts[key] = (counts[key] ?? 0) + 1;
+    });
+    const problems = {};
+    nextModules.forEach((m) => {
+      const basic = validateField(m.title, moduleTitleSchema.title);
+      if (basic) {
+        problems[m.id] = basic;
+      } else if (counts[normalizeName(m.title)] > 1) {
+        problems[m.id] = 'Ya existe un módulo con este nombre en el curso.';
+      }
+    });
+    return problems;
+  };
+
+  const addModule = () => {
+    const next = [...modules, { id: uid('m'), title: nextModuleTitle(modules), items: [] }];
+    setModules(next);
+    setModuleErrors(computeModuleErrors(next));
+  };
 
   const renameModule = (moduleId, title) => {
-    setModules((prev) => prev.map((m) => (m.id === moduleId ? { ...m, title } : m)));
-    setModuleErrors((prev) => ({ ...prev, [moduleId]: validateField(title, moduleTitleSchema.title) }));
+    const next = modules.map((m) => (m.id === moduleId ? { ...m, title } : m));
+    setModules(next);
+    setModuleErrors(computeModuleErrors(next));
   };
 
   const removeModule = (moduleId) => {
     const target = modules.find((m) => m.id === moduleId);
     target?.items.forEach(cleanupItemFile);
-    setModules((prev) => prev.filter((m) => m.id !== moduleId));
+    const next = modules.filter((m) => m.id !== moduleId);
+    setModules(next);
+    setModuleErrors(computeModuleErrors(next));
   };
 
   const saveContentItem = (savedItem) => {
@@ -127,52 +264,216 @@ function CourseEditor({ courseId }) {
   const removeItem = (moduleId, itemId) => {
     const targetModule = modules.find((m) => m.id === moduleId);
     const targetItem = targetModule?.items.find((i) => i.id === itemId);
+    if (targetModule && targetItem && targetItem.type !== 'evaluacion') {
+      const remaining = targetModule.items.filter((i) => i.id !== itemId);
+      const hasQuiz = remaining.some((i) => i.type === 'evaluacion');
+      const hasOther = remaining.some((i) => i.type !== 'evaluacion');
+      if (hasQuiz && !hasOther) {
+        showToast('No puedes eliminar este elemento mientras el módulo tenga un cuestionario sin otra lección o recurso.', 'error');
+        return;
+      }
+    }
     cleanupItemFile(targetItem);
     setModules((prev) => prev.map((m) => (m.id === moduleId ? { ...m, items: m.items.filter((i) => i.id !== itemId) } : m)));
   };
 
-  /* ---------- Validación y guardado ---------- */
-  const validateEditor = () => {
+  /* ---------- Drag & Drop de módulos ---------- */
+  const handleModuleDragStart = (event, moduleId) => {
+    if (dragItem) return;
+    setDragModuleId(moduleId);
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', moduleId);
+  };
+
+  const handleModuleDragOver = (event, targetModuleId) => {
+    if (!dragModuleId || dragItem) return;
+    event.preventDefault();
+    if (dropModuleId !== targetModuleId) setDropModuleId(targetModuleId);
+  };
+
+  const handleModuleDrop = (event, targetModuleId) => {
+    if (!dragModuleId || dragItem) return;
+    event.preventDefault();
+    setModules((prev) => reorderList(prev, dragModuleId, targetModuleId));
+    setDragModuleId(null);
+    setDropModuleId(null);
+    setArmedModuleId(null);
+  };
+
+  const handleModuleDragEnd = () => {
+    setDragModuleId(null);
+    setDropModuleId(null);
+    setArmedModuleId(null);
+  };
+
+  /* ---------- Drag & Drop de elementos dentro de un módulo ---------- */
+  const handleItemDragStart = (event, moduleId, itemId) => {
+    event.stopPropagation();
+    setDragItem({ moduleId, itemId });
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', itemId);
+  };
+
+  const handleItemDragOver = (event, moduleId, targetItemId) => {
+    if (!dragItem || dragItem.moduleId !== moduleId) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (dropItemId !== targetItemId) setDropItemId(targetItemId);
+  };
+
+  const handleItemDrop = (event, moduleId, targetItemId) => {
+    if (!dragItem || dragItem.moduleId !== moduleId) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setModules((prev) =>
+      prev.map((m) => (m.id === moduleId ? { ...m, items: reorderList(m.items, dragItem.itemId, targetItemId) } : m)),
+    );
+    setDragItem(null);
+    setDropItemId(null);
+  };
+
+  const handleItemDragEnd = (event) => {
+    event.stopPropagation();
+    setDragItem(null);
+    setDropItemId(null);
+  };
+
+  /* ---------- Validación ---------- */
+  const validateForDraft = () => {
+    const titleErr = validateField(form.values.title, courseSchema.title);
+    if (titleErr) {
+      form.onBlur('title');
+      document.getElementById('edit-course-title')?.focus();
+      showToast('El curso debe tener un nombre válido para guardar el borrador.', 'error');
+      return false;
+    }
+    if (!checkCourseTitleUnique(form.values.title)) {
+      document.getElementById('edit-course-title')?.focus();
+      showToast('Ya existe un curso con ese nombre.', 'error');
+      return false;
+    }
+    return true;
+  };
+
+  const validateForPublish = () => {
     const errors = form.validateAll();
-    const moduleProblems = {};
-    modules.forEach((m) => {
-      const error = validateField(m.title, moduleTitleSchema.title);
-      if (error) moduleProblems[m.id] = error;
-    });
+    const isUnique = checkCourseTitleUnique(form.values.title);
+
+    let instErr = '';
+    if (isAdmin) {
+      const validInst = instructors.some((u) => u.id === instructorId);
+      if (!validInst) instErr = 'Debes seleccionar un instructor válido.';
+    }
+    setInstructorError(instErr);
+
+    const moduleProblems = computeModuleErrors(modules);
     setModuleErrors(moduleProblems);
 
     const firstField = FIELDS.find((name) => errors[name]);
     const firstModule = Object.keys(moduleProblems)[0];
-    if (firstField) document.getElementById(`edit-course-${firstField}`)?.focus();
-    else if (firstModule) document.getElementById(`module-title-${firstModule}`)?.focus();
 
-    const valid = !firstField && !firstModule;
-    if (!valid) showToast('Revise los campos marcados en rojo.', 'error');
-    return valid;
+    if (firstField || !isUnique) {
+      document.getElementById(`edit-course-${firstField || 'title'}`)?.focus();
+      showToast(!isUnique ? 'Ya existe un curso con ese nombre.' : 'Revise los campos marcados en rojo.', 'error');
+      return false;
+    }
+    if (instErr) {
+      document.getElementById('edit-course-instructor')?.focus();
+      showToast(instErr, 'error');
+      return false;
+    }
+    if (modules.length === 0) {
+      showToast('El curso debe tener como mínimo un módulo.', 'error');
+      return false;
+    }
+    if (firstModule) {
+      document.getElementById(`module-title-${firstModule}`)?.focus();
+      showToast('Revise los nombres de los módulos.', 'error');
+      return false;
+    }
+
+    const seenItemTitles = new Set();
+    for (const module of modules) {
+      if (module.items.length === 0) {
+        showToast(`El módulo "${module.title}" debe tener al menos un elemento.`, 'error');
+        return false;
+      }
+      if (!module.items.some((i) => i.type !== 'evaluacion')) {
+        showToast(`El módulo "${module.title}" necesita al menos una lección o recurso además del cuestionario.`, 'error');
+        return false;
+      }
+      for (const item of module.items) {
+        const key = normalizeName(item.title);
+        if (seenItemTitles.has(key)) {
+          showToast(`El elemento "${item.title}" está repetido dentro del curso.`, 'error');
+          return false;
+        }
+        seenItemTitles.add(key);
+
+        if (item.type === 'evaluacion') {
+          if (item.isDraft) {
+            showToast(`El cuestionario "${item.title}" está en borrador. Finalízalo antes de continuar.`, 'error');
+            return false;
+          }
+          const qErr = validateQuizQuestions(item.questions);
+          if (qErr) {
+            showToast(`En "${item.title}": ${qErr}`, 'error');
+            return false;
+          }
+        }
+      }
+    }
+
+    return true;
   };
 
-  const buildCourse = (changes) => {
+  const resolveCoverBeforeSave = async () => {
+    let nextCover = cover;
+    const oldCustomPath = extractStoragePath(draft.cover, COVERS_BUCKET);
+
+    if (coverFile) {
+      const uploaded = await uploadCourseFile({ bucket: COVERS_BUCKET, courseId: draft.id, file: coverFile });
+      nextCover = uploaded.publicUrl;
+      if (oldCustomPath) {
+        await removeCourseFile(COVERS_BUCKET, oldCustomPath);
+      }
+      setCover(nextCover);
+      setCoverFile(null);
+      if (coverPreview) URL.revokeObjectURL(coverPreview);
+      setCoverPreview('');
+    } else if (nextCover === DEFAULT_COVER && oldCustomPath) {
+      await removeCourseFile(COVERS_BUCKET, oldCustomPath);
+    }
+
+    return nextCover;
+  };
+
+  const buildCourse = (changes, resolvedCover) => {
     const clean = form.getCleanValues();
-    const instructor = isAdmin ? users.find((u) => u.id === instructorId) : null;
+    const instructor = isAdmin ? instructors.find((u) => u.id === instructorId) : null;
     return {
       ...draft,
       title: clean.title,
-      category: clean.category,
+      category: clean.category || 'Programación',
       description: clean.description,
-      instructorId: instructor?.id ?? draft.instructorId,
-      instructorName: instructor?.name ?? draft.instructorName,
+      cover: resolvedCover,
+      instructorId: isAdmin ? (instructor?.id ?? null) : currentUser.id,
+      instructorName: isAdmin ? (instructor?.name ?? '') : currentUser.name,
       modules: modules.map((m) => ({ ...m, title: m.title.trim() })),
       ...changes,
     };
   };
 
   const saveDraft = async () => {
-    if (!validateEditor()) return;
+    if (!validateForDraft()) return;
     setSaving(true);
     try {
-      await saveCourse(buildCourse({ status: 'BORRADOR', pendingAction: null }));
-      showToast('Curso guardado en Borradores.');
-      navigate(home);
+      const resolvedCover = await resolveCoverBeforeSave();
+      const saved = await saveCourse(buildCourse({ status: 'BORRADOR', pendingAction: null }, resolvedCover));
+      showToast('Borrador guardado correctamente.');
+      if (!courseId) {
+        navigate(`/editor/${saved.id}`, { replace: true });
+      }
     } catch (error) {
       showToast(error?.message || 'No se pudo guardar el borrador.', 'error');
     } finally {
@@ -181,17 +482,18 @@ function CourseEditor({ courseId }) {
   };
 
   const submitForPublish = async () => {
-    if (!validateEditor()) return;
+    if (!validateForPublish()) return;
     setSaving(true);
     try {
+      const resolvedCover = await resolveCoverBeforeSave();
       if (isAdmin) {
-        await saveCourse(buildCourse({ status: 'PUBLICADO', pendingAction: null }));
+        await saveCourse(buildCourse({ status: 'PUBLICADO', pendingAction: null }, resolvedCover));
         showToast('Curso publicado en la plataforma.');
       } else {
-        const course = buildCourse({ status: 'PENDIENTE', pendingAction: 'PUBLICACION' });
+        const course = buildCourse({ status: 'PENDIENTE', pendingAction: 'PUBLICACION' }, resolvedCover);
         await saveCourse(course);
         await addNotification(`Solicitud enviada al Administrador para publicar "${course.title}".`, currentUser.id);
-        showToast('Solicitud de publicación enviada al administrador.');
+        showToast('Solicitud de aprobación enviada al administrador.');
       }
       navigate(home);
     } catch (error) {
@@ -214,19 +516,52 @@ function CourseEditor({ courseId }) {
     }
   };
 
+  const handleDeleteDraft = async () => {
+    if (!existing) return;
+    setDeletingDraft(true);
+    try {
+      await deleteCourse(existing.id);
+      showToast('Borrador eliminado correctamente.');
+      navigate(home);
+    } catch (error) {
+      showToast(error?.message || 'No se pudo eliminar el borrador.', 'error');
+      setDeletingDraft(false);
+      setConfirmDelete(false);
+    }
+  };
+
   const canRequestDisable = existing && !isAdmin && existing.status === 'PUBLICADO' && !existing.pendingAction;
+  const canDeleteDraft = existing && existing.status === 'BORRADOR';
+
   const fieldProps = (name) => ({
     id: `edit-course-${name}`,
     label: courseSchema[name].label,
     hint: courseSchema[name].hint,
     example: courseSchema[name].example,
-    error: form.errors[name],
+    error: name === 'title' ? (form.errors.title || titleDupError) : form.errors[name],
   });
   const bind = (name) => ({
     value: form.values[name],
-    onChange: (event) => form.setValue(name, event.target.value),
-    onBlur: () => form.onBlur(name),
+    onChange: (event) => {
+      form.setValue(name, event.target.value);
+      if (name === 'title') checkCourseTitleUnique(event.target.value);
+    },
+    onBlur: () => {
+      form.onBlur(name);
+      if (name === 'title') checkCourseTitleUnique(form.values.title);
+    },
   });
+
+  const modalModule = modalState ? modules.find((m) => m.id === modalState.moduleId) : null;
+  const canAddQuizToModalModule = modalModule
+    ? modalModule.items.some((i) => i.type !== 'evaluacion' && i.id !== modalState?.item?.id)
+    : false;
+  const existingItemTitles = modules
+    .flatMap((m) => m.items)
+    .filter((i) => i.id !== modalState?.item?.id)
+    .map((i) => normalizeName(i.title));
+
+  const displayCoverSrc = coverPreview || courseCover({ cover });
 
   return (
     <section className="space-y-6">
@@ -237,13 +572,29 @@ function CourseEditor({ courseId }) {
             <span>{existing ? 'Editar curso' : 'Crear curso'}</span>
           </h2>
           <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={saving} onClick={() => navigate(home)} className="border text-gray-600 hover:bg-gray-100 px-3 py-1.5 rounded text-xs font-bold disabled:opacity-50">Cancelar</button>
-            <button type="button" disabled={saving} onClick={saveDraft} className="bg-gray-600 hover:bg-gray-700 text-white px-3 py-1.5 rounded text-xs font-bold disabled:opacity-50">Guardar Borrador</button>
+            <button type="button" disabled={saving} onClick={() => navigate(home)} className="border text-gray-600 hover:bg-gray-100 px-3 py-1.5 rounded text-xs font-bold disabled:opacity-50">
+              Volver
+            </button>
+            {canDeleteDraft && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setConfirmDelete(true)}
+                className="border border-red-600 text-red-600 hover:bg-red-50 px-3 py-1.5 rounded text-xs font-bold disabled:opacity-50"
+              >
+                <i className="fa-solid fa-trash mr-1"></i> Eliminar borrador
+              </button>
+            )}
+            <button type="button" disabled={saving} onClick={saveDraft} className="bg-gray-600 hover:bg-gray-700 text-white px-3 py-1.5 rounded text-xs font-bold disabled:opacity-50">
+              {saving ? 'Guardando...' : 'Guardar Borrador'}
+            </button>
             <button type="button" disabled={saving} onClick={submitForPublish} className="bg-uleam-red hover:bg-uleam-redHover text-white px-3 py-1.5 rounded text-xs font-bold shadow disabled:opacity-60">
-              {saving ? 'Guardando...' : isAdmin ? 'Publicar' : 'Publicar / Solicitar Aprobación'}
+              {saving ? 'Guardando...' : isAdmin ? 'Publicar' : 'Solicitar Aprobación'}
             </button>
             {canRequestDisable && (
-              <button type="button" disabled={saving} onClick={requestDisable} className="bg-red-800 hover:bg-red-900 text-white px-3 py-1.5 rounded text-xs font-bold disabled:opacity-50">Solicitar deshabilitación</button>
+              <button type="button" disabled={saving} onClick={requestDisable} className="bg-red-800 hover:bg-red-900 text-white px-3 py-1.5 rounded text-xs font-bold disabled:opacity-50">
+                Solicitar deshabilitación
+              </button>
             )}
           </div>
         </div>
@@ -257,7 +608,7 @@ function CourseEditor({ courseId }) {
         <form onSubmit={(event) => event.preventDefault()} noValidate className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <Field {...fieldProps('title')} className="md:col-span-2">
-              {(a11y) => <input type="text" {...a11y} {...bind('title')} className={inputClass(form.errors.title)} />}
+              {(a11y) => <input type="text" {...a11y} {...bind('title')} className={inputClass(form.errors.title || titleDupError)} />}
             </Field>
             <Field {...fieldProps('category')}>
               {(a11y) => (
@@ -271,15 +622,29 @@ function CourseEditor({ courseId }) {
           </div>
 
           {isAdmin && (
-            <Field id="edit-course-instructor" label="Instructor Asignado">
+            <Field id="edit-course-instructor" label="Instructor Asignado" error={instructorError}>
               {(a11y) => (
-                <select {...a11y} value={instructorId} onChange={(event) => setInstructorId(event.target.value)} className={inputClass('', 'bg-white')}>
-                  {users.filter((u) => u.role === 'instructor' || u.role === 'admin').map((u) => (
-                    <option key={u.id} value={u.id}>{u.name}</option>
+                <select
+                  {...a11y}
+                  value={instructorId}
+                  onChange={(event) => {
+                    setInstructorId(event.target.value);
+                    setInstructorError('');
+                  }}
+                  className={inputClass(instructorError, 'bg-white')}
+                >
+                  <option value="">Seleccione un instructor...</option>
+                  {instructors.map((u) => (
+                    <option key={u.id} value={u.id}>{u.name} ({u.email})</option>
                   ))}
                 </select>
               )}
             </Field>
+          )}
+          {isAdmin && instructors.length === 0 && (
+            <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+              No hay usuarios con el rol Instructor registrados. Crea un instructor en el Panel Admin antes de publicar este curso.
+            </p>
           )}
 
           <Field {...fieldProps('description')}>
@@ -287,71 +652,139 @@ function CourseEditor({ courseId }) {
           </Field>
 
           <div>
-            <p className="block text-xs font-bold text-gray-700 mb-1">Portada del curso (Imagen)</p>
-            <div className="flex items-center gap-4">
-              <img src={courseCover(draft)} alt="Portada por defecto" className="w-40 h-24 object-cover rounded-md border" />
-              <p className="text-xs text-gray-500">Se usa la portada institucional por defecto.</p>
+            <p className="block text-xs font-bold text-gray-700 mb-1.5">Portada del curso (Imagen)</p>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+              <img src={displayCoverSrc} alt="Portada del curso" className="w-44 h-28 object-cover rounded-md border bg-gray-50 shrink-0" />
+              <div className="space-y-2 flex-1">
+                <input
+                  type="file"
+                  accept={COVER_ACCEPT}
+                  disabled={saving}
+                  onChange={handleCoverChange}
+                  aria-label="Subir imagen de portada"
+                  className="block w-full max-w-md text-xs text-gray-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-bold file:bg-red-50 file:text-uleam-red hover:file:bg-red-100 border rounded-md p-1"
+                />
+                {coverError && <p className="text-xs text-red-600 font-medium">{coverError}</p>}
+                <div className="flex flex-wrap items-center gap-3">
+                  <p className="text-[11px] text-gray-500">Formatos permitidos: JPG, PNG, WebP (máx. 10 MB).</p>
+                  {(cover !== DEFAULT_COVER || coverFile) && (
+                    <button type="button" onClick={resetCoverToDefault} className="text-[11px] font-bold text-uleam-red hover:underline">
+                      Restaurar portada por defecto
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
           </div>
         </form>
 
         {/* Módulos */}
         <div className="border-t pt-4 space-y-4">
-          <div className="flex justify-between items-center">
-            <h3 className="text-md font-bold text-gray-800">Módulos del Curso</h3>
-            <button type="button" onClick={addModule} className="bg-uleam-red hover:bg-uleam-redHover text-white px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1">
+          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
+            <div>
+              <h3 className="text-md font-bold text-gray-800">Módulos del Curso</h3>
+              <p className="text-[11px] text-gray-500">Arrastra desde el ícono <i className="fa-solid fa-grip-vertical"></i> para reordenar módulos o elementos.</p>
+            </div>
+            <button type="button" onClick={addModule} className="bg-uleam-red hover:bg-uleam-redHover text-white px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 self-start sm:self-auto">
               <i className="fa-solid fa-plus"></i> Agregar módulo
             </button>
           </div>
 
           <div className="space-y-4">
             {modules.length === 0 && <p className="text-xs text-gray-400 italic">Este curso aún no tiene módulos.</p>}
-            {modules.map((module) => (
-              <div key={module.id} className="bg-gray-50 border rounded-lg p-4 space-y-3">
-                <div className="flex justify-between items-start gap-2">
-                  <Field id={`module-title-${module.id}`} error={moduleErrors[module.id]} className="w-full">
-                    {(a11y) => (
-                      <input type="text" aria-label="Nombre del módulo" {...a11y} value={module.title} onChange={(event) => renameModule(module.id, event.target.value)} className={inputClass(moduleErrors[module.id], 'font-bold bg-white py-1 px-2')} />
-                    )}
-                  </Field>
-                  <button type="button" onClick={() => removeModule(module.id)} className="text-red-600 hover:text-red-800 text-sm mt-1" aria-label={`Eliminar ${module.title}`}>
-                    <i className="fa-solid fa-trash"></i>
+            {modules.map((module) => {
+              const isDropTarget = dropModuleId === module.id && dragModuleId !== module.id;
+              return (
+                <div
+                  key={module.id}
+                  draggable={armedModuleId === module.id}
+                  onDragStart={(event) => handleModuleDragStart(event, module.id)}
+                  onDragOver={(event) => handleModuleDragOver(event, module.id)}
+                  onDrop={(event) => handleModuleDrop(event, module.id)}
+                  onDragEnd={handleModuleDragEnd}
+                  className={`bg-gray-50 border rounded-lg p-4 space-y-3 transition ${
+                    isDropTarget ? 'border-uleam-red ring-2 ring-red-200' : ''
+                  } ${dragModuleId === module.id ? 'opacity-60' : ''}`}
+                >
+                  <div className="flex justify-between items-start gap-2">
+                    <span
+                      onMouseDown={() => setArmedModuleId(module.id)}
+                      onMouseUp={() => setArmedModuleId(null)}
+                      title="Arrastra para mover este módulo"
+                      aria-label={`Mover ${module.title}`}
+                      className="text-gray-400 hover:text-gray-700 cursor-grab active:cursor-grabbing px-1.5 py-1.5 mt-0.5 select-none"
+                    >
+                      <i className="fa-solid fa-grip-vertical"></i>
+                    </span>
+                    <Field id={`module-title-${module.id}`} error={moduleErrors[module.id]} className="w-full">
+                      {(a11y) => (
+                        <input
+                          type="text"
+                          aria-label="Nombre del módulo"
+                          {...a11y}
+                          value={module.title}
+                          onChange={(event) => renameModule(module.id, event.target.value)}
+                          className={inputClass(moduleErrors[module.id], 'font-bold bg-white py-1 px-2')}
+                        />
+                      )}
+                    </Field>
+                    <button type="button" onClick={() => removeModule(module.id)} className="text-red-600 hover:text-red-800 text-sm mt-1.5 px-1" aria-label={`Eliminar ${module.title}`}>
+                      <i className="fa-solid fa-trash"></i>
+                    </button>
+                  </div>
+
+                  <div className="space-y-1.5 pl-2">
+                    {module.items.length === 0 && <p className="text-[11px] text-gray-400 italic">Sin elementos en este módulo.</p>}
+                    {module.items.map((item) => {
+                      const isItemDrop =
+                        dropItemId === item.id && dragItem?.moduleId === module.id && dragItem?.itemId !== item.id;
+                      return (
+                        <div
+                          key={item.id}
+                          draggable
+                          onDragStart={(event) => handleItemDragStart(event, module.id, item.id)}
+                          onDragOver={(event) => handleItemDragOver(event, module.id, item.id)}
+                          onDrop={(event) => handleItemDrop(event, module.id, item.id)}
+                          onDragEnd={handleItemDragEnd}
+                          className={`bg-white p-2.5 border rounded flex justify-between items-center gap-3 text-xs cursor-grab active:cursor-grabbing transition ${
+                            isItemDrop ? 'border-uleam-red ring-2 ring-red-100' : ''
+                          } ${dragItem?.itemId === item.id ? 'opacity-50' : ''}`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <i className="fa-solid fa-grip-vertical text-gray-300 shrink-0" aria-hidden="true"></i>
+                            <div className="min-w-0 space-y-0.5">
+                              <p className="truncate"><strong>{item.type.toUpperCase()}:</strong> {item.title}</p>
+                              <ItemBadge item={item} />
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setModalState({ moduleId: module.id, item })}
+                              className="text-gray-500 hover:text-uleam-red"
+                              aria-label={`Editar ${item.title}`}
+                            >
+                              <i className="fa-solid fa-pen"></i>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => removeItem(module.id, item.id)}
+                              className="text-red-600 hover:text-red-800"
+                              aria-label={`Eliminar ${item.title}`}
+                            >
+                              <i className="fa-solid fa-trash"></i>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <button type="button" onClick={() => setModalState({ moduleId: module.id, item: null })} className="text-xs bg-gray-200 hover:bg-gray-300 px-3 py-1 rounded font-bold text-gray-700">
+                    + Agregar lección / recurso / evaluación
                   </button>
                 </div>
-                <div className="space-y-1.5 pl-2">
-                  {module.items.length === 0 && <p className="text-[11px] text-gray-400 italic">Sin elementos en este módulo.</p>}
-                  {module.items.map((item) => (
-                    <div key={item.id} className="bg-white p-2.5 border rounded flex justify-between items-center gap-3 text-xs">
-                      <div className="min-w-0 space-y-0.5">
-                        <p className="truncate"><strong>{item.type.toUpperCase()}:</strong> {item.title}</p>
-                        <ItemBadge item={item} />
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setModalState({ moduleId: module.id, item })}
-                          className="text-gray-500 hover:text-uleam-red"
-                          aria-label={`Editar ${item.title}`}
-                        >
-                          <i className="fa-solid fa-pen"></i>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => removeItem(module.id, item.id)}
-                          className="text-red-600 hover:text-red-800"
-                          aria-label={`Eliminar ${item.title}`}
-                        >
-                          <i className="fa-solid fa-trash"></i>
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                <button type="button" onClick={() => setModalState({ moduleId: module.id, item: null })} className="text-xs bg-gray-200 hover:bg-gray-300 px-3 py-1 rounded font-bold text-gray-700">
-                  + Agregar lección / recurso / evaluación
-                </button>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </div>
@@ -360,8 +793,19 @@ function CourseEditor({ courseId }) {
         <AddContentModal
           courseId={draft.id}
           initialItem={modalState.item}
+          existingItemTitles={existingItemTitles}
+          canAddQuiz={canAddQuizToModalModule}
           onSave={saveContentItem}
           onClose={() => setModalState(null)}
+        />
+      )}
+
+      {confirmDelete && (
+        <DeleteDraftModal
+          title={form.values.title || draft.title || 'Sin título'}
+          deleting={deletingDraft}
+          onCancel={() => setConfirmDelete(false)}
+          onConfirm={handleDeleteDraft}
         />
       )}
     </section>

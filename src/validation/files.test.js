@@ -1,13 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MAX_COVER_SIZE_BYTES,
   MAX_FILE_SIZE_BYTES,
   formatFileSize,
   getResourceMeta,
   sanitizeFileName,
+  validateCoverFile,
   validateExternalUrl,
   validateResourceFile,
   validateVideoFile,
 } from './files';
+
+describe('validateCoverFile', () => {
+  it('acepta imágenes JPG, PNG y WebP dentro del límite', () => {
+    expect(validateCoverFile({ name: 'portada.jpg', type: 'image/jpeg', size: 1000 })).toBe('');
+    expect(validateCoverFile({ name: 'portada.png', type: 'image/png', size: 1000 })).toBe('');
+    expect(validateCoverFile({ name: 'portada.webp', type: 'image/webp', size: 1000 })).toBe('');
+  });
+
+  it('rechaza formatos inválidos o portadas mayores a 10 MB', () => {
+    expect(validateCoverFile({ name: 'doc.pdf', type: 'application/pdf', size: 1000 })).toBeTruthy();
+    expect(validateCoverFile({ name: 'big.png', type: 'image/png', size: MAX_COVER_SIZE_BYTES + 1 })).toBeTruthy();
+  });
+});
 
 describe('validateVideoFile', () => {
   it('acepta videos válidos dentro del límite', () => {
