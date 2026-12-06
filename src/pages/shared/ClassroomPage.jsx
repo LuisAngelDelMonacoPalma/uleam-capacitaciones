@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import ParticipantsModal from '../../components/ParticipantsModal';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
@@ -163,10 +163,14 @@ function Classroom({ courseId }) {
 
   return (
     <section className="space-y-6">
-      <div className="flex items-center space-x-2 text-xs font-semibold text-gray-500">
-        <Link to={homePathFor(currentUser.role)} className="hover:text-uleam-red">Inicio</Link>
-        <span>/</span>
-        <span className="text-gray-800">{course.title}</span>
+      <div>
+        <button
+          type="button"
+          onClick={() => (window.history.length > 1 ? navigate(-1) : navigate(homePathFor(currentUser.role)))}
+          className="inline-flex items-center gap-1.5 border bg-white hover:bg-gray-100 text-gray-700 px-3 py-1.5 rounded-lg text-xs font-bold shadow-sm transition"
+        >
+          <i className="fa-solid fa-arrow-left"></i> Volver
+        </button>
       </div>
 
       {/* Encabezado del curso */}
