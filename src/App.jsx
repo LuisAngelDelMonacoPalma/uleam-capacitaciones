@@ -25,6 +25,7 @@ function Shell() {
           <Route path="/student" element={<Navigate to="/student/mis-cursos" replace />} />
           <Route path="/student/mis-cursos" element={<RequireRole roles={['estudiante']}><StudentDashboard tab="mis-cursos" /></RequireRole>} />
           <Route path="/student/catalogo" element={<RequireRole roles={['estudiante']}><StudentDashboard tab="catalogo" /></RequireRole>} />
+          <Route path="/catalogo" element={<RequireRole roles={ALL_ROLES}><StudentDashboard tab="catalogo" /></RequireRole>} />
 
           <Route path="/instructor" element={<RequireRole roles={['instructor']}><InstructorDashboard /></RequireRole>} />
           <Route path="/admin" element={<RequireRole roles={['admin']}><AdminDashboard /></RequireRole>} />

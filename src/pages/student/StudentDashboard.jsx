@@ -104,6 +104,11 @@ function MyCourses() {
                   className="w-full h-36 object-cover"
                 />
                 <div className="p-4 space-y-2">
+                  {course.status === 'EN_EDICION' && (
+                    <span className="inline-block text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-100">
+                      En Edición
+                    </span>
+                  )}
                   <h3 className="font-bold text-md text-gray-800">{course.title}</h3>
                   <p className="text-xs text-gray-500 line-clamp-2">{course.description}</p>
                   <div className="pt-2">
@@ -279,17 +284,26 @@ function Catalog() {
 }
 
 export default function StudentDashboard({ tab }) {
+  const { currentUser } = useApp();
+  const isStudent = currentUser?.role === 'estudiante';
+
   return (
     <section className="space-y-6">
-      <div className="border-b border-gray-300 flex space-x-6 pb-2">
-        <Link to="/student/mis-cursos" className={tab === 'mis-cursos' ? TAB_ACTIVE : TAB_INACTIVE}>
-          Mis cursos
-        </Link>
-        <Link to="/student/catalogo" className={tab === 'catalogo' ? TAB_ACTIVE : TAB_INACTIVE}>
-          Catálogo de Cursos
-        </Link>
-      </div>
-      {tab === 'mis-cursos' ? <MyCourses /> : <Catalog />}
+      {isStudent ? (
+        <div className="border-b border-gray-300 flex space-x-6 pb-2">
+          <Link to="/student/mis-cursos" className={tab === 'mis-cursos' ? TAB_ACTIVE : TAB_INACTIVE}>
+            Mis cursos
+          </Link>
+          <Link to="/student/catalogo" className={tab === 'catalogo' ? TAB_ACTIVE : TAB_INACTIVE}>
+            Catálogo de Cursos
+          </Link>
+        </div>
+      ) : (
+        <div className="border-b border-gray-300 pb-2">
+          <h2 className="text-xl font-bold text-uleam-red">Catálogo de Cursos</h2>
+        </div>
+      )}
+      {isStudent && tab === 'mis-cursos' ? <MyCourses /> : <Catalog />}
     </section>
   );
 }

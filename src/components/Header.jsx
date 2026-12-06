@@ -45,10 +45,16 @@ export default function Header() {
                 </>
               )}
               {currentUser.role === 'instructor' && (
-                <NavLink to="/instructor" className={navLinkClass}>Mis Cursos</NavLink>
+                <>
+                  <NavLink to="/instructor" className={navLinkClass}>Mis Cursos</NavLink>
+                  <NavLink to="/catalogo" className={navLinkClass}>Catálogo</NavLink>
+                </>
               )}
               {currentUser.role === 'admin' && (
-                <NavLink to="/admin" className={navLinkClass}>Panel Admin</NavLink>
+                <>
+                  <NavLink to="/admin" className={navLinkClass}>Panel Admin</NavLink>
+                  <NavLink to="/catalogo" className={navLinkClass}>Catálogo</NavLink>
+                </>
               )}
             </nav>
 

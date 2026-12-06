@@ -280,13 +280,18 @@ export default function AdminDashboard() {
   return (
     <section className="space-y-8">
       {/* Indicadores */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         {[
           ['Usuarios Activos', users.filter((u) => u.status === 'ACTIVO').length],
-          ['Cursos Publicados', courses.filter((c) => c.status === 'PUBLICADO').length],
+          ['Usuarios Inactivos', users.filter((u) => u.status === 'INACTIVO').length],
           ['Certificados Emitidos', completedCount],
+          ['Cursos Publicados', courses.filter((c) => c.status === 'PUBLICADO').length],
+          ['Cursos en Edición', courses.filter((c) => c.status === 'EN_EDICION').length],
+          ['Pendientes de Aprobación', courses.filter((c) => c.status === 'PENDIENTE').length],
+          ['Borradores', courses.filter((c) => c.status === 'BORRADOR').length],
+          ['Cursos Deshabilitados', courses.filter((c) => c.status === 'DESHABILITADO').length],
         ].map(([label, value]) => (
-          <div key={label} className="bg-white p-6 rounded-xl shadow-sm border border-gray-200 text-center">
+          <div key={label} className="bg-white p-5 rounded-xl shadow-sm border border-gray-200 text-center">
             <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">{label}</p>
             <p className="text-3xl font-extrabold text-uleam-red mt-1">{value}</p>
           </div>

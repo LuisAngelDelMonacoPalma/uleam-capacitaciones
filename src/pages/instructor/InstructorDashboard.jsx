@@ -66,20 +66,20 @@ export default function InstructorDashboard() {
 
   return (
     <section className="space-y-6">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center border-b pb-4 gap-4">
-        <h2 className="text-2xl font-bold text-gray-800">Panel del Instructor</h2>
-        <button type="button" onClick={() => navigate('/editor')} className="bg-uleam-red hover:bg-uleam-redHover text-white px-4 py-2 rounded-lg text-sm font-bold shadow flex items-center gap-2">
-          <i className="fa-solid fa-plus"></i> Crear nuevo curso
-        </button>
-      </div>
-
-      <div className="flex space-x-4 border-b border-gray-200">
-        <button type="button" onClick={() => setTab('creados')} className={tab === 'creados' ? 'pb-2 font-bold text-uleam-red border-b-2 border-uleam-red' : 'pb-2 font-bold text-gray-500 hover:text-gray-700'}>
-          Cursos Creados / Publicados
-        </button>
-        <button type="button" onClick={() => setTab('borradores')} className={tab === 'borradores' ? 'pb-2 font-bold text-uleam-red border-b-2 border-uleam-red' : 'pb-2 font-bold text-gray-500 hover:text-gray-700'}>
-          Borradores
-        </button>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between border-b border-gray-200 gap-3">
+        <div className="flex space-x-4">
+          <button type="button" onClick={() => setTab('creados')} className={tab === 'creados' ? 'pb-3 font-bold text-uleam-red border-b-2 border-uleam-red' : 'pb-3 font-bold text-gray-500 hover:text-gray-700'}>
+            Cursos Creados / Publicados
+          </button>
+          <button type="button" onClick={() => setTab('borradores')} className={tab === 'borradores' ? 'pb-3 font-bold text-uleam-red border-b-2 border-uleam-red' : 'pb-3 font-bold text-gray-500 hover:text-gray-700'}>
+            Borradores
+          </button>
+        </div>
+        <div className="pb-2">
+          <button type="button" onClick={() => navigate('/editor')} className="bg-uleam-red hover:bg-uleam-redHover text-white px-4 py-2 rounded-lg text-sm font-bold shadow flex items-center gap-2">
+            <i className="fa-solid fa-plus"></i> Crear nuevo curso
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">

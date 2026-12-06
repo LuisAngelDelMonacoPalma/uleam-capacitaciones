@@ -321,6 +321,9 @@ export function AppProvider({ children }) {
   /* ---------- Estudiante: inscripciones y avance ---------- */
   const enroll = async (courseId) => {
     if (!currentUser) return;
+    if (currentUser.role !== 'estudiante') {
+      throw new Error('Solo los estudiantes pueden inscribirse en los cursos.');
+    }
     const existing = getEnrollment(currentUser.id, courseId);
     if (existing) return;
     const course = getCourse(courseId);

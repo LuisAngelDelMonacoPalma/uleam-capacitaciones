@@ -4,6 +4,7 @@ import ParticipantsModal from '../../components/ParticipantsModal';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { courseCover } from '../../utils/cover';
+import { downloadCertificatePdf } from '../../utils/certificate';
 import { calcProgress } from '../../utils/progress';
 import { getBestQuizResult } from '../../utils/quiz';
 import { homePathFor } from '../../utils/routes';
@@ -97,6 +98,7 @@ function Classroom({ courseId }) {
 
   const course = getCourse(courseId);
   const isStudent = currentUser.role === 'estudiante';
+  const canManage = currentUser.role === 'admin' || (currentUser.role === 'instructor' && course?.instructorId === currentUser.id);
   const enrollment = isStudent ? getEnrollment(currentUser.id, courseId) : null;
 
   const firstItem = course?.modules.find((module) => module.items.length > 0)?.items[0] ?? null;
@@ -143,6 +145,19 @@ function Classroom({ courseId }) {
     }
   };
 
+  const handleDownloadCertificate = () => {
+    if (course.status === 'EN_EDICION') {
+      showToast('No puedes descargar el certificado mientras el curso se encuentre en edición.', 'error');
+      return;
+    }
+    try {
+      downloadCertificatePdf({ course, student: currentUser });
+      showToast('Certificado PDF generado y descargado correctamente.');
+    } catch (error) {
+      showToast(error?.message || 'No se pudo generar el certificado PDF.', 'error');
+    }
+  };
+
   const isQuizItem = activeItem?.type === 'evaluacion';
   const completeButtonDisabled = !isStudent || !activeItem || activeDone || isQuizItem;
 
@@ -162,7 +177,7 @@ function Classroom({ courseId }) {
         <div className="flex-1 space-y-3">
           <div className="flex justify-between items-start gap-3">
             <h2 className="text-2xl font-bold text-uleam-red">{course.title}</h2>
-            {!isStudent && (
+            {canManage && (
               <div className="flex gap-2 shrink-0">
                 <button type="button" onClick={() => setShowParticipants(true)} className="bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-1.5 rounded-lg text-xs font-bold border">
                   <i className="fa-solid fa-users mr-1"></i> Ver participantes
@@ -342,17 +357,27 @@ function Classroom({ courseId }) {
           </div>
 
           {isStudent && progress === 100 && (
-            <div className="bg-green-50 border border-green-200 p-4 rounded-xl text-center space-y-2">
-              <i className="fa-solid fa-award text-3xl text-green-600"></i>
-              <h4 className="font-bold text-sm text-green-900">¡Felicitaciones! Has completado este curso.</h4>
-              <button
-                type="button"
-                onClick={() => showToast(`Emitiendo Certificado ULEAM para ${currentUser.name} por completar el curso "${course.title}".`, 'info')}
-                className="bg-uleam-red hover:bg-uleam-redHover text-white font-bold px-4 py-2 rounded-lg text-xs w-full shadow transition"
-              >
-                <i className="fa-solid fa-file-pdf mr-1"></i> Descargar certificado
-              </button>
-            </div>
+            course.status === 'EN_EDICION' ? (
+              <div className="bg-blue-50 border border-blue-200 p-4 rounded-xl text-center space-y-2">
+                <i className="fa-solid fa-pen-to-square text-3xl text-blue-600"></i>
+                <h4 className="font-bold text-sm text-blue-900">Curso en edición</h4>
+                <p className="text-xs text-blue-700">
+                  Has completado el contenido actual, pero el certificado no se puede generar ni descargar mientras el curso se encuentre en edición.
+                </p>
+              </div>
+            ) : (
+              <div className="bg-green-50 border border-green-200 p-4 rounded-xl text-center space-y-2">
+                <i className="fa-solid fa-award text-3xl text-green-600"></i>
+                <h4 className="font-bold text-sm text-green-900">¡Felicitaciones! Has completado este curso.</h4>
+                <button
+                  type="button"
+                  onClick={handleDownloadCertificate}
+                  className="bg-uleam-red hover:bg-uleam-redHover text-white font-bold px-4 py-2 rounded-lg text-xs w-full shadow transition"
+                >
+                  <i className="fa-solid fa-file-pdf mr-1"></i> Descargar certificado
+                </button>
+              </div>
+            )
           )}
         </div>
       </div>
