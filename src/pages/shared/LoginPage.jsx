@@ -237,8 +237,12 @@ function RecoveryEmailCard({ onBack }) {
       )}
 
       <div className="text-center">
-        <button type="button" onClick={onBack} className="text-xs text-uleam-red hover:underline">
-          Volver a inicio de sesión
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-1.5 border bg-white hover:bg-gray-100 text-gray-700 px-3 py-1.5 rounded-lg text-xs font-bold shadow-sm transition"
+        >
+          <i className="fa-solid fa-arrow-left"></i> Volver a inicio de sesión
         </button>
       </div>
     </div>

@@ -315,7 +315,7 @@ export default function AdminDashboard() {
           </div>
         </div>
 
-        <div className="space-y-3">
+        <div className="h-80 overflow-y-auto pr-2 space-y-3">
           {filteredCourses.length === 0 && <p className="text-center py-4 text-xs text-gray-400">No se encontraron cursos.</p>}
           {filteredCourses.map((course) => (
             <div key={course.id} className="p-3 border rounded-lg flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 hover:bg-gray-50">
@@ -351,7 +351,7 @@ export default function AdminDashboard() {
             </button>
           </div>
         </div>
-        <div className="divide-y divide-gray-100">
+        <div className="h-80 overflow-y-auto pr-2 divide-y divide-gray-100">
           {filteredUsers.length === 0 && <p className="text-center py-4 text-xs text-gray-400">No se encontraron usuarios.</p>}
           {filteredUsers.map((user) => {
             const isOtherAdmin = user.role === 'admin' && user.id !== currentUser.id;
@@ -405,46 +405,48 @@ export default function AdminDashboard() {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {myDrafts.length === 0 && (
-            <p className="col-span-full text-center py-8 text-gray-500 text-sm">No tienes borradores asignados.</p>
-          )}
-          {myDrafts.map((course) => {
-            const [badgeClass, badgeLabel] = DRAFT_BADGE[course.status] ?? DRAFT_BADGE.BORRADOR;
-            return (
-              <div key={course.id} className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm flex flex-col justify-between">
-                <div>
-                  <img src={courseCover(course)} alt={`Portada del curso ${course.title}`} className="w-full h-36 object-cover" />
-                  <div className="p-4 space-y-2">
-                    <div className="flex justify-between items-center">
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${badgeClass}`}>{badgeLabel}</span>
-                      <span className="text-xs text-gray-400 font-medium">{course.modules.length} Módulos</span>
+        <div className="h-[24rem] overflow-y-auto pr-2">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 content-start">
+            {myDrafts.length === 0 && (
+              <p className="col-span-full text-center py-8 text-gray-500 text-sm">No tienes borradores asignados.</p>
+            )}
+            {myDrafts.map((course) => {
+              const [badgeClass, badgeLabel] = DRAFT_BADGE[course.status] ?? DRAFT_BADGE.BORRADOR;
+              return (
+                <div key={course.id} className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm flex flex-col justify-between">
+                  <div>
+                    <img src={courseCover(course)} alt={`Portada del curso ${course.title}`} className="w-full h-36 object-cover" />
+                    <div className="p-4 space-y-2">
+                      <div className="flex justify-between items-center">
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${badgeClass}`}>{badgeLabel}</span>
+                        <span className="text-xs text-gray-400 font-medium">{course.modules.length} Módulos</span>
+                      </div>
+                      <h4 className="font-bold text-md text-gray-800">{course.title}</h4>
+                      <p className="text-xs text-gray-500 line-clamp-2">{course.description}</p>
                     </div>
-                    <h4 className="font-bold text-md text-gray-800">{course.title}</h4>
-                    <p className="text-xs text-gray-500 line-clamp-2">{course.description}</p>
+                  </div>
+                  <div className="p-4 border-t bg-gray-50 flex gap-2">
+                    <button type="button" onClick={() => navigate(`/course/${course.id}`)} className="flex-1 border text-gray-700 py-1.5 rounded text-xs font-bold hover:bg-gray-100">
+                      Ver detalles
+                    </button>
+                    <button type="button" onClick={() => navigate(`/editor/${course.id}`)} className="flex-1 bg-uleam-red text-white py-1.5 rounded text-xs font-bold hover:bg-uleam-redHover shadow">
+                      Editar
+                    </button>
+                    {course.status === 'BORRADOR' && (
+                      <button
+                        type="button"
+                        onClick={() => setDraftToDelete(course)}
+                        className="border border-red-600 text-red-600 hover:bg-red-50 px-2.5 py-1.5 rounded text-xs font-bold"
+                        aria-label={`Eliminar borrador ${course.title}`}
+                      >
+                        <i className="fa-solid fa-trash"></i>
+                      </button>
+                    )}
                   </div>
                 </div>
-                <div className="p-4 border-t bg-gray-50 flex gap-2">
-                  <button type="button" onClick={() => navigate(`/course/${course.id}`)} className="flex-1 border text-gray-700 py-1.5 rounded text-xs font-bold hover:bg-gray-100">
-                    Ver detalles
-                  </button>
-                  <button type="button" onClick={() => navigate(`/editor/${course.id}`)} className="flex-1 bg-uleam-red text-white py-1.5 rounded text-xs font-bold hover:bg-uleam-redHover shadow">
-                    Editar
-                  </button>
-                  {course.status === 'BORRADOR' && (
-                    <button
-                      type="button"
-                      onClick={() => setDraftToDelete(course)}
-                      className="border border-red-600 text-red-600 hover:bg-red-50 px-2.5 py-1.5 rounded text-xs font-bold"
-                      aria-label={`Eliminar borrador ${course.title}`}
-                    >
-                      <i className="fa-solid fa-trash"></i>
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       </div>
 

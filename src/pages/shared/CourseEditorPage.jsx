@@ -16,7 +16,13 @@ import {
 } from '../../services/supabaseStorage';
 import { courseCover } from '../../utils/cover';
 import { uid } from '../../utils/ids';
-import { normalizeName, validateQuizQuestions } from '../../utils/quiz';
+import {
+  DEFAULT_QUIZ_DURATION_MINUTES,
+  formatQuizDuration,
+  normalizeName,
+  validateQuizDuration,
+  validateQuizQuestions,
+} from '../../utils/quiz';
 import { homePathFor } from '../../utils/routes';
 import { COVER_ACCEPT, formatFileSize, getResourceMeta, validateCoverFile } from '../../validation/files';
 import { validateField } from '../../validation/rules';
@@ -122,9 +128,12 @@ function ItemBadge({ item }) {
     return <span className="text-[11px] text-gray-400">Recurso · Sin adjunto</span>;
   }
   const qCount = item.questions?.length ?? 0;
+  const durationLabel = formatQuizDuration(item.durationMinutes ?? DEFAULT_QUIZ_DURATION_MINUTES);
   return (
     <span className={`text-[11px] flex items-center gap-1.5 ${item.isDraft ? 'text-amber-700 font-semibold' : 'text-uleam-green font-medium'}`}>
-      <span>Cuestionario ({qCount} {qCount === 1 ? 'pregunta' : 'preguntas'})</span>
+      <span>
+        Cuestionario ({qCount} {qCount === 1 ? 'pregunta' : 'preguntas'} · {durationLabel})
+      </span>
       {item.isDraft && (
         <span className="bg-amber-100 text-amber-800 border border-amber-200 text-[10px] px-1.5 py-0.5 rounded font-bold">
           BORRADOR
@@ -477,6 +486,13 @@ function CourseEditor({ courseId }) {
             showToast(`El cuestionario "${item.title}" está en borrador. Finalízalo antes de continuar.`, 'error');
             return false;
           }
+          if (item.durationMinutes != null) {
+            const dErr = validateQuizDuration(item.durationMinutes);
+            if (dErr) {
+              showToast(`En "${item.title}": ${dErr}`, 'error');
+              return false;
+            }
+          }
           const qErr = validateQuizQuestions(item.questions);
           if (qErr) {
             showToast(`En "${item.title}": ${qErr}`, 'error');
@@ -662,6 +678,17 @@ function CourseEditor({ courseId }) {
 
   return (
     <section className="space-y-6">
+      <div>
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => navigate(home)}
+          className="inline-flex items-center gap-1.5 border bg-white hover:bg-gray-100 text-gray-700 px-3 py-1.5 rounded-lg text-xs font-bold shadow-sm transition disabled:opacity-50"
+        >
+          <i className="fa-solid fa-arrow-left"></i> Volver
+        </button>
+      </div>
+
       <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200 space-y-6">
         <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 border-b pb-4">
           <h2 className="text-xl font-bold text-uleam-red flex items-center gap-2">
@@ -669,9 +696,6 @@ function CourseEditor({ courseId }) {
             <span>{existing ? 'Editar curso' : 'Crear curso'}</span>
           </h2>
           <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={saving} onClick={() => navigate(home)} className="border text-gray-600 hover:bg-gray-100 px-3 py-1.5 rounded text-xs font-bold disabled:opacity-50">
-              Volver
-            </button>
             {canDeleteDraft && (
               <button
                 type="button"

@@ -6,7 +6,7 @@ import { useToast } from '../../context/ToastContext';
 import { courseCover } from '../../utils/cover';
 import { downloadCertificatePdf } from '../../utils/certificate';
 import { calcProgress } from '../../utils/progress';
-import { getBestQuizResult } from '../../utils/quiz';
+import { DEFAULT_QUIZ_DURATION_MINUTES, formatQuizDuration, getBestQuizResult } from '../../utils/quiz';
 import { homePathFor } from '../../utils/routes';
 import { formatFileSize, getResourceMeta } from '../../validation/files';
 import QuizModal from './QuizModal';
@@ -242,7 +242,8 @@ function Classroom({ courseId }) {
                 <i className="fa-solid fa-clipboard-question text-6xl text-uleam-green"></i>
                 <h3 className="text-lg font-bold">{activeItem.title}</h3>
                 <p className="text-xs text-gray-300">
-                  Cuestionario de {activeItem.questions?.length ?? 0} preguntas · Se aprueba con 70% · Intentos ilimitados
+                  Cuestionario de {activeItem.questions?.length ?? 0} preguntas · Tiempo límite:{' '}
+                  {formatQuizDuration(activeItem.durationMinutes ?? DEFAULT_QUIZ_DURATION_MINUTES)} · Se aprueba con 70% · Intentos ilimitados
                 </p>
                 {activeBestQuiz && (
                   <p className="text-xs bg-gray-900 border border-gray-700 inline-block px-3 py-1.5 rounded-lg">

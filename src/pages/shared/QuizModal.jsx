@@ -1,9 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Modal from '../../components/Modal';
-import { QUIZ_QUESTIONS, QUIZ_TIME_SECONDS } from '../../data/seed';
-import { gradeQuiz, QUIZ_PASS_RATIO } from '../../utils/quiz';
+import { QUIZ_QUESTIONS } from '../../data/seed';
+import {
+  DEFAULT_QUIZ_DURATION_MINUTES,
+  formatQuizDuration,
+  gradeQuiz,
+  MAX_QUIZ_DURATION_MINUTES,
+  QUIZ_PASS_RATIO,
+} from '../../utils/quiz';
 
-const formatTime = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+const formatTime = (seconds) => {
+  const safe = Math.max(0, Math.floor(seconds));
+  const hours = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  if (hours > 0) {
+    return `${hours}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+};
 
 function normalizeLegacyQuestions() {
   return QUIZ_QUESTIONS.map((q, qIdx) => ({
@@ -26,10 +41,17 @@ export default function QuizModal({ item, bestResult, onFinish, onClose }) {
     [item.questions],
   );
 
+  const parsedDuration = Number(item.durationMinutes);
+  const durationMinutes =
+    Number.isFinite(parsedDuration) && parsedDuration >= 1
+      ? Math.min(MAX_QUIZ_DURATION_MINUTES, Math.round(parsedDuration))
+      : DEFAULT_QUIZ_DURATION_MINUTES;
+  const totalSeconds = durationMinutes * 60;
+
   const [step, setStep] = useState('intro'); // 'intro' | 'questions' | 'results'
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState({}); // { [questionId]: string[] }
-  const [timeLeft, setTimeLeft] = useState(QUIZ_TIME_SECONDS);
+  const [timeLeft, setTimeLeft] = useState(totalSeconds);
   const [result, setResult] = useState(null);
   const finished = useRef(false);
 
@@ -77,7 +99,7 @@ export default function QuizModal({ item, bestResult, onFinish, onClose }) {
     finished.current = false;
     setIndex(0);
     setAnswers({});
-    setTimeLeft(QUIZ_TIME_SECONDS);
+    setTimeLeft(totalSeconds);
     setResult(null);
     setStep('questions');
   };
@@ -102,7 +124,7 @@ export default function QuizModal({ item, bestResult, onFinish, onClose }) {
             <div className="bg-gray-50 p-4 rounded-lg border text-sm text-left space-y-2">
               <p><strong>Preguntas:</strong> {total}</p>
               <p><strong>Calificación mínima para aprobar:</strong> {passPercent}%</p>
-              <p><strong>Tiempo límite:</strong> {QUIZ_TIME_SECONDS / 60} minutos</p>
+              <p><strong>Tiempo límite:</strong> {formatQuizDuration(durationMinutes)}</p>
               <p><strong>Intentos permitidos:</strong> Ilimitados</p>
               <p>
                 <strong>Calificación más alta:</strong>{' '}
@@ -130,7 +152,7 @@ export default function QuizModal({ item, bestResult, onFinish, onClose }) {
               <legend id="quiz-title" className="font-bold text-base text-gray-800">{question.prompt}</legend>
               <p className="text-[11px] text-gray-500">
                 {question.allowMultiple
-                  ? 'Selección múltiple: marca todas las opciones correctas.'
+                  ? 'Selección múltiple: marca todas las opciones correctas (otorga puntaje parcial por aciertos).'
                   : 'Selección única: elige una respuesta.'}
               </p>
               <div className="space-y-2">

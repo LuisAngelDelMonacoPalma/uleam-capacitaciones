@@ -5,7 +5,15 @@ import { useToast } from '../../context/ToastContext';
 import { useForm } from '../../hooks/useForm';
 import { removeCourseFile, RESOURCES_BUCKET, uploadCourseFile, VIDEOS_BUCKET } from '../../services/supabaseStorage';
 import { uid } from '../../utils/ids';
-import { normalizeName, validateQuizQuestions } from '../../utils/quiz';
+import {
+  DEFAULT_QUIZ_DURATION_MINUTES,
+  formatQuizDuration,
+  MAX_QUIZ_DURATION_MINUTES,
+  MIN_QUIZ_DURATION_MINUTES,
+  normalizeName,
+  validateQuizDuration,
+  validateQuizQuestions,
+} from '../../utils/quiz';
 import {
   formatFileSize,
   RESOURCE_ACCEPT,
@@ -53,6 +61,12 @@ export default function AddContentModal({
   const [externalUrl, setExternalUrl] = useState(initialItem?.externalUrl ?? '');
   const [urlError, setUrlError] = useState('');
 
+  const [durationMinutes, setDurationMinutes] = useState(() =>
+    initialItem?.type === 'evaluacion' && initialItem?.durationMinutes != null
+      ? String(initialItem.durationMinutes)
+      : String(DEFAULT_QUIZ_DURATION_MINUTES),
+  );
+  const [durationError, setDurationError] = useState('');
   const [questions, setQuestions] = useState(() =>
     initialItem?.type === 'evaluacion' && Array.isArray(initialItem.questions)
       ? JSON.parse(JSON.stringify(initialItem.questions))
@@ -121,10 +135,17 @@ export default function AddContentModal({
 
   const handleSaveQuizDraft = () => {
     if (!validateTitleWithUniqueness()) return;
+    const dErr = validateQuizDuration(durationMinutes);
+    if (dErr) {
+      setDurationError(dErr);
+      return;
+    }
+    setDurationError('');
     onSave({
       id: initialItem?.id ?? uid('i'),
       type: 'evaluacion',
       title: form.getCleanValues().title,
+      durationMinutes: Number(durationMinutes),
       isDraft: true,
       questions,
     });
@@ -137,6 +158,13 @@ export default function AddContentModal({
     const cleanTitle = form.getCleanValues().title;
 
     if (type === 'evaluacion') {
+      const dErr = validateQuizDuration(durationMinutes);
+      if (dErr) {
+        setDurationError(dErr);
+        return;
+      }
+      setDurationError('');
+
       const qErr = validateQuizQuestions(questions);
       if (qErr) {
         setQuizError(qErr);
@@ -147,6 +175,7 @@ export default function AddContentModal({
         id: initialItem?.id ?? uid('i'),
         type: 'evaluacion',
         title: cleanTitle,
+        durationMinutes: Number(durationMinutes),
         isDraft: false,
         questions,
       });
@@ -464,14 +493,42 @@ export default function AddContentModal({
             )}
 
             {type === 'evaluacion' && (
-              <QuizEditorFields
-                questions={questions}
-                onChange={(next) => {
-                  setQuestions(next);
-                  setQuizError('');
-                }}
-                error={quizError}
-              />
+              <>
+                <Field
+                  id="quiz-duration"
+                  label="Tiempo de duración (minutos)"
+                  error={durationError}
+                  hint={`Entre ${MIN_QUIZ_DURATION_MINUTES} y ${MAX_QUIZ_DURATION_MINUTES} minutos (máximo 2 horas).${
+                    !durationError && Number(durationMinutes) >= 60 ? ` Equivale a ${formatQuizDuration(Number(durationMinutes))}.` : ''
+                  }`}
+                  example="30"
+                >
+                  {(a11y) => (
+                    <input
+                      type="number"
+                      min={MIN_QUIZ_DURATION_MINUTES}
+                      max={MAX_QUIZ_DURATION_MINUTES}
+                      step={1}
+                      {...a11y}
+                      value={durationMinutes}
+                      onChange={(event) => {
+                        setDurationMinutes(event.target.value);
+                        setDurationError('');
+                      }}
+                      onBlur={() => setDurationError(validateQuizDuration(durationMinutes))}
+                      className={inputClass(durationError, 'max-w-[14rem]')}
+                    />
+                  )}
+                </Field>
+                <QuizEditorFields
+                  questions={questions}
+                  onChange={(next) => {
+                    setQuestions(next);
+                    setQuizError('');
+                  }}
+                  error={quizError}
+                />
+              </>
             )}
 
             <div className="flex flex-wrap justify-between gap-2 pt-2 border-t">
@@ -483,12 +540,13 @@ export default function AddContentModal({
                     setType(null);
                     setFileError('');
                     setUrlError('');
+                    setDurationError('');
                     setQuizError('');
                     setSelectedFile(null);
                   }}
-                  className="px-4 py-2 border rounded-lg text-xs font-bold text-gray-600 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 border bg-white hover:bg-gray-100 text-gray-700 px-3 py-1.5 rounded-lg text-xs font-bold shadow-sm transition disabled:opacity-50"
                 >
-                  Volver
+                  <i className="fa-solid fa-arrow-left"></i> Volver
                 </button>
               ) : (
                 <button type="button" disabled={uploading} onClick={onClose} className="px-4 py-2 border rounded-lg text-xs font-bold text-gray-600 disabled:opacity-50">
