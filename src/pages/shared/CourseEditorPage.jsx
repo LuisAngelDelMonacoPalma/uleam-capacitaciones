@@ -25,12 +25,12 @@ import AddContentModal from './AddContentModal';
 
 const FIELDS = Object.keys(courseSchema);
 
-const newCourse = (user, instructors) => ({
+const newCourse = (user) => ({
   id: uid('c'),
   title: '',
   category: 'Programación',
-  instructorId: user.role === 'admin' ? (instructors[0]?.id ?? '') : user.id,
-  instructorName: user.role === 'admin' ? (instructors[0]?.name ?? '') : user.name,
+  instructorId: user.id,
+  instructorName: user.name,
   description: '',
   cover: DEFAULT_COVER,
   status: 'BORRADOR',
@@ -147,15 +147,21 @@ function CourseEditor({ courseId }) {
 
   const existing = courseId ? getCourse(courseId) : null;
   const isAdmin = currentUser.role === 'admin';
-  const instructors = users.filter((u) => u.role === 'instructor');
+  const activeInstructors = users.filter((u) => u.role === 'instructor' && u.status === 'ACTIVO');
+  const assignableUsers = users.filter(
+    (u) =>
+      u.id === currentUser.id
+      || (u.role === 'instructor' && u.status === 'ACTIVO')
+      || u.id === existing?.instructorId,
+  );
 
-  const [draft] = useState(() => (existing ? JSON.parse(JSON.stringify(existing)) : newCourse(currentUser, instructors)));
+  const [draft] = useState(() => (existing ? JSON.parse(JSON.stringify(existing)) : newCourse(currentUser)));
   const form = useForm({ title: draft.title, category: draft.category, description: draft.description }, courseSchema);
   const [titleDupError, setTitleDupError] = useState('');
   const [instructorId, setInstructorId] = useState(() => {
     if (!isAdmin) return draft.instructorId;
-    const valid = instructors.some((u) => u.id === draft.instructorId);
-    return valid ? draft.instructorId : (instructors[0]?.id ?? '');
+    const valid = assignableUsers.some((u) => u.id === draft.instructorId);
+    return valid ? draft.instructorId : currentUser.id;
   });
   const [instructorError, setInstructorError] = useState('');
 
@@ -375,8 +381,12 @@ function CourseEditor({ courseId }) {
 
     let instErr = '';
     if (isAdmin) {
-      const validInst = instructors.some((u) => u.id === instructorId);
-      if (!validInst) instErr = 'Debes seleccionar un instructor válido.';
+      const validInst = activeInstructors.some((u) => u.id === instructorId);
+      if (!validInst) {
+        instErr = activeInstructors.length === 0
+          ? 'No hay instructores activos registrados. Crea un instructor en el Panel Admin antes de publicar.'
+          : 'Para publicar el curso debes asignar obligatoriamente a un usuario instructor.';
+      }
     }
     setInstructorError(instErr);
 
@@ -464,15 +474,15 @@ function CourseEditor({ courseId }) {
 
   const buildCourse = (changes, resolvedCover) => {
     const clean = form.getCleanValues();
-    const instructor = isAdmin ? instructors.find((u) => u.id === instructorId) : null;
+    const instructor = isAdmin ? assignableUsers.find((u) => u.id === instructorId) : null;
     return {
       ...draft,
       title: clean.title,
       category: clean.category || 'Programación',
       description: clean.description,
       cover: resolvedCover,
-      instructorId: isAdmin ? (instructor?.id ?? null) : currentUser.id,
-      instructorName: isAdmin ? (instructor?.name ?? '') : currentUser.name,
+      instructorId: isAdmin ? (instructor?.id ?? currentUser.id) : currentUser.id,
+      instructorName: isAdmin ? (instructor?.name ?? currentUser.name) : currentUser.name,
       modules: modules.map((m) => ({ ...m, title: m.title.trim() })),
       ...changes,
     };
@@ -676,7 +686,12 @@ function CourseEditor({ courseId }) {
           </div>
 
           {isAdmin && (
-            <Field id="edit-course-instructor" label="Instructor Asignado" error={instructorError}>
+            <Field
+              id="edit-course-instructor"
+              label="Instructor Asignado"
+              hint="Por defecto se te asigna para guardar borradores. Para publicar, debes asignar un usuario instructor."
+              error={instructorError}
+            >
               {(a11y) => (
                 <select
                   {...a11y}
@@ -688,16 +703,18 @@ function CourseEditor({ courseId }) {
                   className={inputClass(instructorError, 'bg-white')}
                 >
                   <option value="">Seleccione un instructor...</option>
-                  {instructors.map((u) => (
-                    <option key={u.id} value={u.id}>{u.name} ({u.email})</option>
+                  {assignableUsers.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name} ({u.email}){u.role === 'admin' ? ' — Administrador' : ''}
+                    </option>
                   ))}
                 </select>
               )}
             </Field>
           )}
-          {isAdmin && instructors.length === 0 && (
+          {isAdmin && activeInstructors.length === 0 && (
             <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
-              No hay usuarios con el rol Instructor registrados. Crea un instructor en el Panel Admin antes de publicar este curso.
+              No hay usuarios con el rol Instructor activos. Puedes guardar este curso como borrador, pero necesitarás un instructor en el Panel Admin para poder publicarlo.
             </p>
           )}
 

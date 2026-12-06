@@ -5,7 +5,13 @@ import Modal from '../../components/Modal';
 import ProfileModal from '../../components/ProfileModal';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
+import { courseCover } from '../../utils/cover';
 import { isCourseCompleted } from '../../utils/progress';
+
+const DRAFT_BADGE = {
+  BORRADOR: ['bg-gray-100 text-gray-600', 'Borrador'],
+  EN_EDICION: ['bg-blue-100 text-blue-700', 'En Edición'],
+};
 
 function DeleteUserModal({ user, onCancel, onConfirm, deleting }) {
   return (
@@ -211,7 +217,9 @@ export default function AdminDashboard() {
   const userText = userSearch.trim().toLowerCase();
   const filteredUsers = users.filter((user) => user.name.toLowerCase().includes(userText) || user.email.toLowerCase().includes(userText));
 
-  const myCourses = courses.filter((course) => course.instructorId === currentUser.id);
+  const myDrafts = courses.filter(
+    (course) => course.instructorId === currentUser.id && (course.status === 'BORRADOR' || course.status === 'EN_EDICION'),
+  );
 
   const handleConfirmDeleteUser = async () => {
     if (!userToDelete) return;
@@ -383,32 +391,55 @@ export default function AdminDashboard() {
         </div>
       </div>
 
-      {/* Cursos propios del administrador */}
+      {/* Borradores propios del administrador */}
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 space-y-4">
         <div className="flex justify-between items-center border-b pb-3">
-          <h3 className="text-lg font-bold text-gray-800">Mis cursos (Administrador)</h3>
-          <button type="button" onClick={() => navigate('/editor')} className="bg-uleam-red hover:bg-uleam-redHover text-white px-3 py-1.5 rounded-lg text-xs font-bold shadow">
+          <h3 className="text-lg font-bold text-gray-800">Mis borradores</h3>
+          <button type="button" onClick={() => navigate('/editor')} className="bg-uleam-red hover:bg-uleam-redHover text-white px-3 py-1.5 rounded-lg text-xs font-bold shadow flex items-center gap-1.5">
             <i className="fa-solid fa-plus"></i> Crear nuevo curso
           </button>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {myCourses.length === 0 && <p className="col-span-full text-center py-4 text-xs text-gray-400">Aún no has creado cursos.</p>}
-          {myCourses.map((course) => (
-            <div key={course.id} className="p-3 border rounded-lg flex justify-between items-center bg-gray-50 gap-2">
-              <div>
-                <p className="font-bold text-sm text-gray-800">{course.title}</p>
-                <p className="text-xs text-gray-500">{course.status}</p>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button type="button" onClick={() => navigate(`/editor/${course.id}`)} className="bg-uleam-red text-white text-xs px-3 py-1 rounded font-bold">Editar</button>
-                {course.status === 'BORRADOR' && (
-                  <button type="button" onClick={() => setDraftToDelete(course)} className="border border-red-600 text-red-600 hover:bg-red-50 text-xs px-2.5 py-1 rounded font-bold" aria-label={`Eliminar borrador ${course.title}`}>
-                    <i className="fa-solid fa-trash"></i>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {myDrafts.length === 0 && (
+            <p className="col-span-full text-center py-8 text-gray-500 text-sm">No tienes borradores asignados.</p>
+          )}
+          {myDrafts.map((course) => {
+            const [badgeClass, badgeLabel] = DRAFT_BADGE[course.status] ?? DRAFT_BADGE.BORRADOR;
+            return (
+              <div key={course.id} className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm flex flex-col justify-between">
+                <div>
+                  <img src={courseCover(course)} alt={`Portada del curso ${course.title}`} className="w-full h-36 object-cover" />
+                  <div className="p-4 space-y-2">
+                    <div className="flex justify-between items-center">
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${badgeClass}`}>{badgeLabel}</span>
+                      <span className="text-xs text-gray-400 font-medium">{course.modules.length} Módulos</span>
+                    </div>
+                    <h4 className="font-bold text-md text-gray-800">{course.title}</h4>
+                    <p className="text-xs text-gray-500 line-clamp-2">{course.description}</p>
+                  </div>
+                </div>
+                <div className="p-4 border-t bg-gray-50 flex gap-2">
+                  <button type="button" onClick={() => navigate(`/course/${course.id}`)} className="flex-1 border text-gray-700 py-1.5 rounded text-xs font-bold hover:bg-gray-100">
+                    Ver detalles
                   </button>
-                )}
+                  <button type="button" onClick={() => navigate(`/editor/${course.id}`)} className="flex-1 bg-uleam-red text-white py-1.5 rounded text-xs font-bold hover:bg-uleam-redHover shadow">
+                    Editar
+                  </button>
+                  {course.status === 'BORRADOR' && (
+                    <button
+                      type="button"
+                      onClick={() => setDraftToDelete(course)}
+                      className="border border-red-600 text-red-600 hover:bg-red-50 px-2.5 py-1.5 rounded text-xs font-bold"
+                      aria-label={`Eliminar borrador ${course.title}`}
+                    >
+                      <i className="fa-solid fa-trash"></i>
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 
