@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { useToast } from '../context/ToastContext';
 import { GENDERS } from '../data/seed';
@@ -9,6 +9,7 @@ import { CREATABLE_USER_ROLES, createUserSchema } from '../validation/schemas';
 import Field, { inputClass } from './Field';
 import Modal from './Modal';
 
+const DRAFT_KEY = 'uleam_user_draft';
 const INITIAL_VALUES = {
   email: '',
   password: '',
@@ -19,21 +20,54 @@ const INITIAL_VALUES = {
   country: 'Ecuador',
   nationality: 'Ecuatoriana',
   address: '',
-  personalEmail: '',
   dob: '',
   gender: 'Masculino',
 };
 
 const FIELDS = Object.keys(createUserSchema);
 
+function loadDraft() {
+  try {
+    const saved = localStorage.getItem(DRAFT_KEY);
+    return saved ? JSON.parse(saved) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveDraft(values) {
+  try {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(values));
+  } catch (error) {
+    console.warn('No se pudo guardar el borrador:', error);
+  }
+}
+
+function clearDraft() {
+  try {
+    localStorage.removeItem(DRAFT_KEY);
+  } catch (error) {
+    console.warn('No se pudo limpiar el borrador:', error);
+  }
+}
+
 export default function CreateUserModal({ onClose }) {
   const { createUser } = useApp();
   const { showToast } = useToast();
   const { countries, source } = useCountries();
-  const form = useForm(INITIAL_VALUES, createUserSchema);
+  
+  const draft = loadDraft();
+  const initialValues = draft || INITIAL_VALUES;
+  
+  const form = useForm(initialValues, createUserSchema);
   const [showPass, setShowPass] = useState(false);
   const [saving, setSaving] = useState(false);
   const [serverError, setServerError] = useState('');
+  const [hasDraft, setHasDraft] = useState(!!draft);
+
+  useEffect(() => {
+    setHasDraft(!!loadDraft());
+  }, []);
 
   const currentCountry = form.values.country;
   const countryOptions = currentCountry && !countries.includes(currentCountry) ? [currentCountry, ...countries] : countries;
@@ -43,6 +77,8 @@ export default function CreateUserModal({ onClose }) {
     onChange: (event) => {
       setServerError('');
       form.setValue(name, event.target.value);
+      saveDraft(form.values);
+      setHasDraft(true);
     },
     onBlur: () => form.onBlur(name),
   });
@@ -54,6 +90,12 @@ export default function CreateUserModal({ onClose }) {
     example: createUserSchema[name].example,
     error: form.errors[name],
   });
+
+  const handleSaveDraft = () => {
+    saveDraft(form.getCleanValues());
+    setHasDraft(true);
+    showToast('Borrador de usuario guardado localmente.');
+  };
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -69,6 +111,8 @@ export default function CreateUserModal({ onClose }) {
     try {
       const values = form.getCleanValues();
       const created = await createUser({ ...values, password: form.values.password });
+      clearDraft();
+      setHasDraft(false);
       showToast(`Usuario "${created.name}" (${created.role}) creado correctamente.`);
       onClose();
     } catch (error) {
@@ -120,6 +164,8 @@ export default function CreateUserModal({ onClose }) {
                     onChange={(event) => {
                       setServerError('');
                       form.setValue('password', event.target.value);
+                      saveDraft({ ...form.values, password: event.target.value });
+                      setHasDraft(true);
                     }}
                     onBlur={() => form.onBlur('password')}
                     className={inputClass(form.errors.password, 'pr-10')}
@@ -180,10 +226,6 @@ export default function CreateUserModal({ onClose }) {
               {(a11y) => <input type="text" {...a11y} {...bind('address')} className={inputClass(form.errors.address)} />}
             </Field>
 
-            <Field {...fieldProps('personalEmail')}>
-              {(a11y) => <input type="email" {...a11y} {...bind('personalEmail')} className={inputClass(form.errors.personalEmail)} />}
-            </Field>
-
             <Field {...fieldProps('dob')}>
               {(a11y) => <input type="date" max={getTodayISO()} {...a11y} {...bind('dob')} className={inputClass(form.errors.dob)} />}
             </Field>
@@ -204,6 +246,11 @@ export default function CreateUserModal({ onClose }) {
             <button type="button" disabled={saving} onClick={onClose} className="px-4 py-2 border text-gray-600 rounded text-xs font-bold disabled:opacity-50">
               Cancelar
             </button>
+            {hasDraft && (
+              <button type="button" disabled={saving} onClick={handleSaveDraft} className="px-4 py-2 bg-gray-600 hover:bg-gray-700 text-white rounded text-xs font-bold disabled:opacity-50">
+                Guardar Borrador
+              </button>
+            )}
             <button type="submit" disabled={saving} className="px-4 py-2 bg-uleam-red hover:bg-uleam-redHover disabled:opacity-60 text-white rounded text-xs font-bold shadow">
               {saving ? 'Creando usuario...' : 'Crear usuario'}
             </button>

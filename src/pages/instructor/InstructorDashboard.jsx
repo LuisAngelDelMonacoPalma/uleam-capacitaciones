@@ -7,6 +7,7 @@ import { courseCover } from '../../utils/cover';
 
 const STATUS_BADGE = {
   PUBLICADO: ['bg-green-100 text-green-700', 'Publicado'],
+  EN_EDICION: ['bg-blue-100 text-blue-700', 'En Edición'],
   PENDIENTE: ['bg-yellow-100 text-yellow-800', 'Pendiente Admin'],
   BORRADOR: ['bg-gray-100 text-gray-600', 'Borrador'],
   DESHABILITADO: ['bg-red-100 text-red-700', 'Deshabilitado'],
@@ -46,7 +47,7 @@ export default function InstructorDashboard() {
 
   const mine = courses.filter((course) => course.instructorId === currentUser.id);
   const visible = mine.filter((course) =>
-    tab === 'creados' ? ['PUBLICADO', 'PENDIENTE', 'DESHABILITADO'].includes(course.status) : course.status === 'BORRADOR',
+    tab === 'creados' ? ['PUBLICADO', 'EN_EDICION', 'PENDIENTE', 'DESHABILITADO'].includes(course.status) : course.status === 'BORRADOR',
   );
 
   const handleConfirmDelete = async () => {

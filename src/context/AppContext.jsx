@@ -6,6 +6,7 @@ import {
   createPlatformUser,
   deleteCourseRow,
   deletePlatformUser,
+  fetchAdminIds,
   fetchPlatformData,
   fetchProfile,
   insertEnrollmentRow,
@@ -223,6 +224,30 @@ export function AppProvider({ children }) {
     }
   };
 
+  const notifyAdmins = async (text) => {
+    const idsFromState = users
+      .filter((u) => u.role === 'admin' && u.status === 'ACTIVO')
+      .map((u) => u.id);
+
+    let adminIds = idsFromState;
+    if (adminIds.length === 0) {
+      try {
+        adminIds = await fetchAdminIds();
+      } catch (error) {
+        console.warn('No se pudieron obtener los administradores:', error?.message || error);
+      }
+    }
+
+    if (currentUser?.role === 'admin' && !adminIds.includes(currentUser.id)) {
+      adminIds = [...adminIds, currentUser.id];
+    }
+
+    const uniqueAdminIds = [...new Set(adminIds)];
+    for (const adminId of uniqueAdminIds) {
+      await addNotification(text, adminId);
+    }
+  };
+
   const clearNotifications = async () => {
     if (!currentUser) return;
     await clearNotificationsForUser(currentUser.id);
@@ -291,17 +316,29 @@ export function AppProvider({ children }) {
     if (duplicate) {
       throw new Error('Ya existe un curso con ese nombre.');
     }
+    const previous = getCourse(course.id);
     const saved = await upsertCourseRow(course);
     setCourses((prev) =>
       prev.some((c) => c.id === saved.id) ? prev.map((c) => (c.id === saved.id ? saved : c)) : [saved, ...prev],
     );
+
+    if (saved.pendingAction === 'DESHABILITACION' && previous?.pendingAction !== 'DESHABILITACION') {
+      await notifyAdmins(
+        `Solicitud de deshabilitación: el instructor "${currentUser?.name ?? 'desconocido'}" solicita deshabilitar el curso "${saved.title}".`,
+      );
+    } else if (saved.pendingAction === 'ELIMINACION' && previous?.pendingAction !== 'ELIMINACION') {
+      await notifyAdmins(
+        `Solicitud de eliminación: el instructor "${currentUser?.name ?? 'desconocido'}" solicita eliminar el curso "${saved.title}".`,
+      );
+    }
+
     return saved;
   };
 
   const deleteCourse = async (courseId) => {
     const course = getCourse(courseId);
     if (!course) throw new Error('Curso no encontrado.');
-    if (course.status !== 'BORRADOR') {
+    if (currentUser?.role !== 'admin' && course.status !== 'BORRADOR') {
       throw new Error('Solo se pueden eliminar cursos en estado Borrador.');
     }
     if (currentUser?.role !== 'admin' && course.instructorId !== currentUser?.id) {
@@ -314,8 +351,20 @@ export function AppProvider({ children }) {
   };
 
   const patchCourse = async (courseId, changes) => {
+    const previous = getCourse(courseId);
     const updated = await patchCourseRow(courseId, changes);
     setCourses((prev) => prev.map((course) => (course.id === courseId ? updated : course)));
+
+    if (changes.pendingAction === 'DESHABILITACION' && previous?.pendingAction !== 'DESHABILITACION') {
+      await notifyAdmins(
+        `Solicitud de deshabilitación: el instructor "${currentUser?.name ?? 'desconocido'}" solicita deshabilitar el curso "${updated.title}".`,
+      );
+    } else if (changes.pendingAction === 'ELIMINACION' && previous?.pendingAction !== 'ELIMINACION') {
+      await notifyAdmins(
+        `Solicitud de eliminación: el instructor "${currentUser?.name ?? 'desconocido'}" solicita eliminar el curso "${updated.title}".`,
+      );
+    }
+
     return updated;
   };
 
@@ -347,6 +396,16 @@ export function AppProvider({ children }) {
     );
   };
 
+  const requestDeleteCourse = async (courseId) => {
+    const course = getCourse(courseId);
+    if (!course) return;
+    await patchCourse(courseId, { pendingAction: 'ELIMINACION' });
+    await addNotification(
+      `Solicitud enviada al Administrador para eliminar "${course.title}".`,
+      currentUser?.id,
+    );
+  };
+
   const value = {
     supabaseConfigured: isSupabaseConfigured,
     authLoading,
@@ -354,6 +413,7 @@ export function AppProvider({ children }) {
     users,
     courses,
     enrollments,
+    setEnrollments,
     notifications,
     currentUser,
     getCourse,
@@ -366,6 +426,7 @@ export function AppProvider({ children }) {
     deleteUser,
     updateUser,
     addNotification,
+    notifyAdmins,
     clearNotifications,
     enroll,
     completeItem,
@@ -375,7 +436,9 @@ export function AppProvider({ children }) {
     approveCourse,
     confirmDisableCourse,
     disableCourse,
+    patchCourse,
     requestDisableCourse,
+    requestDeleteCourse,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

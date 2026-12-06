@@ -13,7 +13,6 @@ export function mapProfileRow(row) {
     country: row.country ?? 'Ecuador',
     nationality: row.nationality ?? 'Ecuatoriana',
     address: row.address ?? '',
-    personalEmail: row.personal_email ?? '',
     dob: row.dob ?? '',
     gender: row.gender ?? 'Masculino',
     status: row.status ?? 'ACTIVO',
@@ -103,7 +102,6 @@ export async function updateProfileRow(userId, changes) {
   if ('country' in changes) payload.country = changes.country;
   if ('nationality' in changes) payload.nationality = changes.nationality;
   if ('address' in changes) payload.address = changes.address;
-  if ('personalEmail' in changes) payload.personal_email = changes.personalEmail;
   if ('dob' in changes) payload.dob = changes.dob;
   if ('gender' in changes) payload.gender = changes.gender;
   if ('role' in changes) payload.role = changes.role;
@@ -133,7 +131,6 @@ export async function createPlatformUser(userData) {
         country: userData.country,
         nationality: userData.nationality,
         address: userData.address,
-        personal_email: userData.personalEmail,
         dob: userData.dob,
         gender: userData.gender,
       },
@@ -159,7 +156,6 @@ export async function createPlatformUser(userData) {
     country: userData.country,
     nationality: userData.nationality,
     address: userData.address,
-    personal_email: userData.personalEmail,
     dob: userData.dob,
     gender: userData.gender,
     status: 'ACTIVO',
@@ -180,6 +176,22 @@ export async function deletePlatformUser(userId) {
   const client = assertClient();
   const { error } = await client.rpc('admin_delete_user', { target_user_id: userId });
   if (error) throw error;
+}
+
+export async function fetchAdminIds() {
+  const client = assertClient();
+  const { data: rpcData, error: rpcError } = await client.rpc('get_admin_ids');
+  if (!rpcError && Array.isArray(rpcData)) {
+    return rpcData.map((row) => (typeof row === 'string' ? row : row.id)).filter(Boolean);
+  }
+
+  const { data, error } = await client
+    .from('profiles')
+    .select('id')
+    .eq('role', 'admin')
+    .eq('status', 'ACTIVO');
+  if (error) throw error;
+  return (data ?? []).map((row) => row.id).filter(Boolean);
 }
 
 export async function upsertCourseRow(course) {
@@ -269,13 +281,31 @@ export async function updateEnrollmentRow(userId, courseId, changes) {
 
 export async function insertNotificationRow(userId, text, dateLabel = 'Ahora') {
   const client = assertClient();
-  const { data, error } = await client
+  const { data: sessionData } = await client.auth.getSession();
+  const authUserId = sessionData?.session?.user?.id;
+  const isSelf = authUserId && authUserId === userId;
+
+  if (isSelf) {
+    const { data, error } = await client
+      .from('notifications')
+      .insert({ user_id: userId, text, date_label: dateLabel })
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapNotificationRow(data);
+  }
+
+  const { error } = await client
     .from('notifications')
-    .insert({ user_id: userId, text, date_label: dateLabel })
-    .select('*')
-    .single();
+    .insert({ user_id: userId, text, date_label: dateLabel });
   if (error) throw error;
-  return mapNotificationRow(data);
+
+  return {
+    id: crypto.randomUUID(),
+    userId,
+    text,
+    date: dateLabel,
+  };
 }
 
 export async function clearNotificationsForUser(userId) {

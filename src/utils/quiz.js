@@ -1,4 +1,5 @@
 export const MIN_QUIZ_QUESTIONS = 5;
+export const MAX_QUIZ_OPTIONS = 10;
 export const QUIZ_PASS_RATIO = 0.7;
 
 export function normalizeName(value) {
@@ -20,6 +21,9 @@ export function validateQuizQuestions(questions = []) {
     if (options.length < 2) {
       return `La pregunta ${num} debe tener al menos 2 opciones de respuesta.`;
     }
+    if (options.length > MAX_QUIZ_OPTIONS) {
+      return `La pregunta ${num} no puede tener más de ${MAX_QUIZ_OPTIONS} opciones de respuesta.`;
+    }
     if (options.some((opt) => !String(opt?.text ?? '').trim())) {
       return `Todas las opciones de la pregunta ${num} deben tener texto.`;
     }
@@ -29,6 +33,9 @@ export function validateQuizQuestions(questions = []) {
     }
     if (!q.allowMultiple && correctCount > 1) {
       return `La pregunta ${num} es de una sola respuesta; marca únicamente una opción correcta.`;
+    }
+    if (q.allowMultiple && correctCount >= options.length) {
+      return `La pregunta ${num} tiene varias respuestas; no puedes marcar todas las opciones como correctas.`;
     }
   }
 

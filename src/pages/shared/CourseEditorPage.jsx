@@ -130,7 +130,18 @@ export default function CourseEditorPage() {
 }
 
 function CourseEditor({ courseId }) {
-  const { currentUser, users, courses, getCourse, saveCourse, deleteCourse, addNotification, requestDisableCourse } = useApp();
+  const {
+    currentUser,
+    users,
+    courses,
+    getCourse,
+    saveCourse,
+    deleteCourse,
+    addNotification,
+    notifyAdmins,
+    requestDisableCourse,
+    requestDeleteCourse,
+  } = useApp();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -166,6 +177,9 @@ function CourseEditor({ courseId }) {
   const [dropModuleId, setDropModuleId] = useState(null);
   const [dragItem, setDragItem] = useState(null); // { moduleId, itemId }
   const [dropItemId, setDropItemId] = useState(null);
+
+  // Collapsed modules state
+  const [collapsedModules, setCollapsedModules] = useState({});
 
   useEffect(() => {
     return () => {
@@ -469,7 +483,20 @@ function CourseEditor({ courseId }) {
     setSaving(true);
     try {
       const resolvedCover = await resolveCoverBeforeSave();
-      const saved = await saveCourse(buildCourse({ status: 'BORRADOR', pendingAction: null }, resolvedCover));
+
+      let draftStatus = 'BORRADOR';
+      let draftPendingAction = null;
+
+      if (existing) {
+        if (existing.status === 'PUBLICADO' || existing.status === 'EN_EDICION') {
+          draftStatus = 'EN_EDICION';
+        } else if (existing.status === 'PENDIENTE' || existing.status === 'DESHABILITADO') {
+          draftStatus = existing.status;
+          draftPendingAction = existing.pendingAction;
+        }
+      }
+
+      const saved = await saveCourse(buildCourse({ status: draftStatus, pendingAction: draftPendingAction }, resolvedCover));
       showToast('Borrador guardado correctamente.');
       if (!courseId) {
         navigate(`/editor/${saved.id}`, { replace: true });
@@ -490,8 +517,14 @@ function CourseEditor({ courseId }) {
         await saveCourse(buildCourse({ status: 'PUBLICADO', pendingAction: null }, resolvedCover));
         showToast('Curso publicado en la plataforma.');
       } else {
-        const course = buildCourse({ status: 'PENDIENTE', pendingAction: 'PUBLICACION' }, resolvedCover);
+        const isEditOfPublished = existing && (existing.status === 'PUBLICADO' || existing.status === 'EN_EDICION');
+        const nextStatus = isEditOfPublished ? existing.status : 'PENDIENTE';
+        const nextPendingAction = isEditOfPublished ? 'APROBACION_EDICION' : 'PUBLICACION';
+        const course = buildCourse({ status: nextStatus, pendingAction: nextPendingAction }, resolvedCover);
         await saveCourse(course);
+        await notifyAdmins(
+          `Solicitud de aprobación: el instructor "${currentUser?.name ?? 'desconocido'}" solicita aprobar "${course.title}".`,
+        );
         await addNotification(`Solicitud enviada al Administrador para publicar "${course.title}".`, currentUser.id);
         showToast('Solicitud de aprobación enviada al administrador.');
       }
@@ -504,10 +537,25 @@ function CourseEditor({ courseId }) {
   };
 
   const requestDisable = async () => {
+    if (!existing) return;
     setSaving(true);
     try {
       await requestDisableCourse(existing.id);
       showToast('Solicitud de deshabilitar enviada al administrador.');
+      navigate(home);
+    } catch (error) {
+      showToast(error?.message || 'No se pudo enviar la solicitud.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRequestDelete = async () => {
+    if (!existing) return;
+    setSaving(true);
+    try {
+      await requestDeleteCourse(existing.id);
+      showToast('Solicitud de eliminación enviada al administrador.');
       navigate(home);
     } catch (error) {
       showToast(error?.message || 'No se pudo enviar la solicitud.', 'error');
@@ -530,7 +578,8 @@ function CourseEditor({ courseId }) {
     }
   };
 
-  const canRequestDisable = existing && !isAdmin && existing.status === 'PUBLICADO' && !existing.pendingAction;
+  const canRequestDisable = existing && !isAdmin && (existing.status === 'PUBLICADO' || existing.status === 'EN_EDICION');
+  const canRequestDelete = existing && !isAdmin && (existing.status === 'PUBLICADO' || existing.status === 'EN_EDICION' || existing.status === 'DESHABILITADO');
   const canDeleteDraft = existing && existing.status === 'BORRADOR';
 
   const fieldProps = (name) => ({
@@ -596,12 +645,17 @@ function CourseEditor({ courseId }) {
                 Solicitar deshabilitación
               </button>
             )}
+            {canRequestDelete && (
+              <button type="button" disabled={saving} onClick={handleRequestDelete} className="bg-red-900 hover:bg-red-950 text-white px-3 py-1.5 rounded text-xs font-bold disabled:opacity-50">
+                <i className="fa-solid fa-trash mr-1"></i> Solicitar eliminación
+              </button>
+            )}
           </div>
         </div>
 
-        {existing?.pendingAction === 'DESHABILITACION' && !isAdmin && (
-          <p className="text-xs bg-yellow-50 border border-yellow-200 text-yellow-800 rounded-md px-3 py-2">
-            Ya enviaste una solicitud de deshabilitación de este curso; está pendiente de aprobación del administrador.
+        {existing?.status === 'EN_EDICION' && !isAdmin && (
+          <p className="text-xs bg-blue-50 border border-blue-200 text-blue-800 rounded-md px-3 py-2">
+            Este curso está en edición. Los cambios se aplicarán al solicitar aprobación.
           </p>
         )}
 
@@ -694,6 +748,7 @@ function CourseEditor({ courseId }) {
             {modules.length === 0 && <p className="text-xs text-gray-400 italic">Este curso aún no tiene módulos.</p>}
             {modules.map((module) => {
               const isDropTarget = dropModuleId === module.id && dragModuleId !== module.id;
+              const isCollapsed = Boolean(collapsedModules[module.id]);
               return (
                 <div
                   key={module.id}
@@ -716,72 +771,91 @@ function CourseEditor({ courseId }) {
                     >
                       <i className="fa-solid fa-grip-vertical"></i>
                     </span>
-                    <Field id={`module-title-${module.id}`} error={moduleErrors[module.id]} className="w-full">
-                      {(a11y) => (
-                        <input
-                          type="text"
-                          aria-label="Nombre del módulo"
-                          {...a11y}
-                          value={module.title}
-                          onChange={(event) => renameModule(module.id, event.target.value)}
-                          className={inputClass(moduleErrors[module.id], 'font-bold bg-white py-1 px-2')}
-                        />
+                    <div className="flex-1">
+                      <input
+                        id={`module-title-${module.id}`}
+                        type="text"
+                        value={module.title}
+                        onChange={(event) => renameModule(module.id, event.target.value)}
+                        className={inputClass(moduleErrors[module.id], 'bg-white font-semibold')}
+                      />
+                      {moduleErrors[module.id] && (
+                        <p className="text-xs text-red-600 font-medium mt-1">{moduleErrors[module.id]}</p>
                       )}
-                    </Field>
-                    <button type="button" onClick={() => removeModule(module.id)} className="text-red-600 hover:text-red-800 text-sm mt-1.5 px-1" aria-label={`Eliminar ${module.title}`}>
-                      <i className="fa-solid fa-trash"></i>
-                    </button>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setCollapsedModules((prev) => ({ ...prev, [module.id]: !prev[module.id] }))}
+                        className="text-gray-500 hover:text-gray-800 px-2 py-1 text-xs"
+                        title={isCollapsed ? 'Expandir módulo' : 'Contraer módulo'}
+                      >
+                        <i className={`fa-solid ${isCollapsed ? 'fa-chevron-down' : 'fa-chevron-up'}`}></i>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeModule(module.id)}
+                        className="text-red-600 hover:bg-red-50 px-2 py-1 rounded text-xs"
+                        title="Eliminar módulo"
+                      >
+                        <i className="fa-solid fa-trash"></i>
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="space-y-1.5 pl-2">
-                    {module.items.length === 0 && <p className="text-[11px] text-gray-400 italic">Sin elementos en este módulo.</p>}
-                    {module.items.map((item) => {
-                      const isItemDrop =
-                        dropItemId === item.id && dragItem?.moduleId === module.id && dragItem?.itemId !== item.id;
-                      return (
-                        <div
-                          key={item.id}
-                          draggable
-                          onDragStart={(event) => handleItemDragStart(event, module.id, item.id)}
-                          onDragOver={(event) => handleItemDragOver(event, module.id, item.id)}
-                          onDrop={(event) => handleItemDrop(event, module.id, item.id)}
-                          onDragEnd={handleItemDragEnd}
-                          className={`bg-white p-2.5 border rounded flex justify-between items-center gap-3 text-xs cursor-grab active:cursor-grabbing transition ${
-                            isItemDrop ? 'border-uleam-red ring-2 ring-red-100' : ''
-                          } ${dragItem?.itemId === item.id ? 'opacity-50' : ''}`}
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <i className="fa-solid fa-grip-vertical text-gray-300 shrink-0" aria-hidden="true"></i>
-                            <div className="min-w-0 space-y-0.5">
-                              <p className="truncate"><strong>{item.type.toUpperCase()}:</strong> {item.title}</p>
-                              <ItemBadge item={item} />
+                  {!isCollapsed && (
+                    <div className="space-y-2 pl-6">
+                      {module.items.map((item) => {
+                        const isItemDropTarget = dropItemId === item.id && dragItem?.itemId !== item.id;
+                        return (
+                          <div
+                            key={item.id}
+                            draggable
+                            onDragStart={(event) => handleItemDragStart(event, module.id, item.id)}
+                            onDragOver={(event) => handleItemDragOver(event, module.id, item.id)}
+                            onDrop={(event) => handleItemDrop(event, module.id, item.id)}
+                            onDragEnd={handleItemDragEnd}
+                            className={`flex items-center justify-between gap-2 bg-white border rounded-md px-3 py-2 text-xs ${
+                              isItemDropTarget ? 'border-uleam-red ring-2 ring-red-100' : ''
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-gray-400 cursor-grab active:cursor-grabbing">
+                                <i className="fa-solid fa-grip-lines"></i>
+                              </span>
+                              <div className="min-w-0">
+                                <p className="font-semibold text-gray-800 truncate">{item.title}</p>
+                                <ItemBadge item={item} />
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setModalState({ moduleId: module.id, item })}
+                                className="text-blue-600 hover:underline font-semibold"
+                              >
+                                Editar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => removeItem(module.id, item.id)}
+                                className="text-red-600 hover:underline font-semibold"
+                              >
+                                Quitar
+                              </button>
                             </div>
                           </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => setModalState({ moduleId: module.id, item })}
-                              className="text-gray-500 hover:text-uleam-red"
-                              aria-label={`Editar ${item.title}`}
-                            >
-                              <i className="fa-solid fa-pen"></i>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => removeItem(module.id, item.id)}
-                              className="text-red-600 hover:text-red-800"
-                              aria-label={`Eliminar ${item.title}`}
-                            >
-                              <i className="fa-solid fa-trash"></i>
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                  <button type="button" onClick={() => setModalState({ moduleId: module.id, item: null })} className="text-xs bg-gray-200 hover:bg-gray-300 px-3 py-1 rounded font-bold text-gray-700">
-                    + Agregar lección / recurso / evaluación
-                  </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        onClick={() => setModalState({ moduleId: module.id, item: null })}
+                        className="text-xs font-bold text-uleam-red hover:underline flex items-center gap-1 pt-1"
+                      >
+                        <i className="fa-solid fa-circle-plus"></i> Agregar contenido o evaluación
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -791,18 +865,18 @@ function CourseEditor({ courseId }) {
 
       {modalState && (
         <AddContentModal
-          courseId={draft.id}
-          initialItem={modalState.item}
-          existingItemTitles={existingItemTitles}
+          module={modalModule}
+          item={modalState.item}
           canAddQuiz={canAddQuizToModalModule}
-          onSave={saveContentItem}
+          existingTitles={existingItemTitles}
           onClose={() => setModalState(null)}
+          onSave={saveContentItem}
         />
       )}
 
-      {confirmDelete && (
+      {confirmDelete && existing && (
         <DeleteDraftModal
-          title={form.values.title || draft.title || 'Sin título'}
+          title={existing.title}
           deleting={deletingDraft}
           onCancel={() => setConfirmDelete(false)}
           onConfirm={handleDeleteDraft}

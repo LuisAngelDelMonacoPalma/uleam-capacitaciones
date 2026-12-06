@@ -18,6 +18,7 @@ import {
   sameAs,
   titleChars,
   validDate,
+  minAge,
 } from './rules';
 
 export const DEMO_RECOVERY_CODE = '123456';
@@ -112,16 +113,10 @@ export const profileSchema = {
     hint: 'Puede contener letras y números, máximo 60 caracteres.',
     example: 'Calle 15 Av 24',
   },
-  personalEmail: {
-    label: 'Correo personal',
-    rules: [required, email, maxLength(60)],
-    hint: 'Debe tener formato de correo.',
-    example: 'anamacias@gmail.com',
-  },
   dob: {
     label: 'Fecha de nacimiento',
-    rules: [required, validDate, notFutureDate, minDate('1900-01-01')],
-    hint: 'Formato dd/mm/aaaa; no puede ser una fecha futura.',
+    rules: [required, validDate, notFutureDate, minDate('1900-01-01'), minAge(18)],
+    hint: 'Formato dd/mm/aaaa; no puede ser una fecha futura. Debe ser mayor de 18 años.',
     example: '22/02/1990',
   },
   gender: {

@@ -55,6 +55,15 @@ export default function QuizEditorFields({ questions, onChange, error }) {
       ...q,
       options: q.options.map((opt) => {
         if (q.allowMultiple) {
+          // Prevent marking all options as correct
+          const currentlyCorrect = q.options.filter((o) => o.isCorrect).length;
+          const willBeCorrect = opt.id === optionId ? !opt.isCorrect : opt.isCorrect;
+          const newCorrectCount = currentlyCorrect + (willBeCorrect ? 1 : 0) - (opt.isCorrect ? 1 : 0);
+          
+          if (willBeCorrect && newCorrectCount >= q.options.length) {
+            // Prevent marking all as correct
+            return opt;
+          }
           return opt.id === optionId ? { ...opt, isCorrect: !opt.isCorrect } : opt;
         }
         return { ...opt, isCorrect: opt.id === optionId };
@@ -71,7 +80,7 @@ export default function QuizEditorFields({ questions, onChange, error }) {
 
   const addOption = (qId) => {
     updateQuestion(qId, (q) => {
-      if (q.options.length >= 6) return q;
+      if (q.options.length >= 10) return q;
       return { ...q, options: [...q.options, createEmptyOption(false)] };
     });
   };

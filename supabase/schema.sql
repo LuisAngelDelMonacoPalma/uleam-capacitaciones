@@ -16,7 +16,6 @@ create table if not exists public.profiles (
   country text not null default 'Ecuador',
   nationality text not null default 'Ecuatoriana',
   address text not null default '',
-  personal_email text not null default '',
   dob text not null default '',
   gender text not null default 'Masculino',
   status text not null default 'ACTIVO' check (status in ('ACTIVO', 'INACTIVO')),
@@ -24,8 +23,14 @@ create table if not exists public.profiles (
   updated_at timestamptz not null default now()
 );
 
-create unique index if not exists idx_courses_unique_title
-  on public.courses (lower(btrim(title)));
+create unique index if not exists idx_profiles_unique_name
+  on public.profiles (lower(btrim(name)));
+
+create unique index if not exists idx_profiles_unique_dni
+  on public.profiles (dni) where dni <> '';
+
+create unique index if not exists idx_profiles_unique_phone
+  on public.profiles (phone) where phone <> '';
 
 -- 2. TABLA DE CURSOS
 create table if not exists public.courses (
@@ -36,8 +41,8 @@ create table if not exists public.courses (
   instructor_name text not null default '',
   description text not null default '',
   cover text not null default 'default',
-  status text not null default 'BORRADOR' check (status in ('BORRADOR', 'PENDIENTE', 'PUBLICADO', 'DESHABILITADO')),
-  pending_action text check (pending_action in ('PUBLICACION', 'DESHABILITACION') or pending_action is null),
+  status text not null default 'BORRADOR' check (status in ('BORRADOR', 'PENDIENTE', 'PUBLICADO', 'DESHABILITADO', 'EN_EDICION')),
+  pending_action text check (pending_action in ('PUBLICACION', 'DESHABILITACION', 'ELIMINACION') or pending_action is null),
   modules jsonb not null default '[]'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -134,7 +139,7 @@ set search_path = public
 as $$
 begin
   insert into public.profiles (
-    id, email, name, role, phone, dni, country, nationality, address, personal_email, dob, gender, status
+    id, email, name, role, phone, dni, country, nationality, address, dob, gender, status
   )
   values (
     new.id,
@@ -146,7 +151,6 @@ begin
     coalesce(new.raw_user_meta_data->>'country', 'Ecuador'),
     coalesce(new.raw_user_meta_data->>'nationality', 'Ecuatoriana'),
     coalesce(new.raw_user_meta_data->>'address', ''),
-    coalesce(new.raw_user_meta_data->>'personal_email', ''),
     coalesce(new.raw_user_meta_data->>'dob', ''),
     coalesce(new.raw_user_meta_data->>'gender', 'Masculino'),
     'ACTIVO'
@@ -163,6 +167,7 @@ create trigger on_auth_user_created
 
 -- Evita que un usuario no administrador modifique rol/correo/cédula/estado,
 -- y restringe a los administradores: no pueden modificar otros administradores ni asignar rol 'admin'.
+-- También evita duplicados en nombre, cédula y teléfono.
 create or replace function public.protect_profile_fields()
 returns trigger
 language plpgsql
@@ -175,6 +180,8 @@ begin
       new.role := old.role;
       new.email := old.email;
       new.dni := old.dni;
+      new.phone := old.phone;
+      new.name := old.name;
       new.status := old.status;
     else
       if old.role = 'admin' and old.id <> auth.uid() then
@@ -189,6 +196,26 @@ begin
       end if;
     end if;
   end if;
+  
+  -- Verificar duplicados en nombre, cédula y teléfono (solo si cambiaron)
+  if new.name <> old.name then
+    if exists (select 1 from public.profiles where lower(btrim(name)) = lower(btrim(new.name)) and id <> new.id) then
+      raise exception 'Ya existe un usuario con este nombre completo.';
+    end if;
+  end if;
+  
+  if new.dni <> old.dni and new.dni <> '' then
+    if exists (select 1 from public.profiles where dni = new.dni and id <> new.id) then
+      raise exception 'Ya existe un usuario con esta cédula.';
+    end if;
+  end if;
+  
+  if new.phone <> old.phone and new.phone <> '' then
+    if exists (select 1 from public.profiles where phone = new.phone and id <> new.id) then
+      raise exception 'Ya existe un usuario con este número de teléfono.';
+    end if;
+  end if;
+  
   return new;
 end;
 $$;

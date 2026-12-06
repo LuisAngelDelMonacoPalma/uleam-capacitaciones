@@ -14,9 +14,9 @@ export const CATEGORIES = [
 export const GENDERS = ['Masculino', 'Femenino', 'Otro'];
 
 export const DEFAULT_USERS = [
-  { id: 'u1', email: 'estudiante@uleam.edu.ec', name: 'Usuario Estudiante', role: 'estudiante', phone: '0987654321', dni: '1314745769', country: 'Ecuador', nationality: 'Ecuatoriana', address: 'Barrio María Auxiliadora #2', personalEmail: 'estudiante@gmail.com', dob: '2002-03-27', gender: 'Masculino', status: 'ACTIVO' },
-  { id: 'u2', email: 'instructor@uleam.edu.ec', name: 'Luis Del Mónaco', role: 'instructor', phone: '0991234567', dni: '1309876543', country: 'Ecuador', nationality: 'Ecuatoriana', address: 'Manta Central', personalEmail: 'luis.monaco@gmail.com', dob: '1985-08-14', gender: 'Masculino', status: 'ACTIVO' },
-  { id: 'u3', email: 'admin@uleam.edu.ec', name: 'Administrador ULEAM', role: 'admin', phone: '0955555555', dni: '1300000000', country: 'Ecuador', nationality: 'Ecuatoriana', address: 'Campus Manta', personalEmail: 'admin@uleam.edu.ec', dob: '1980-01-01', gender: 'Masculino', status: 'ACTIVO' },
+  { id: 'u1', email: 'estudiante@uleam.edu.ec', name: 'Usuario Estudiante', role: 'estudiante', phone: '0987654321', dni: '1314745769', country: 'Ecuador', nationality: 'Ecuatoriana', address: 'Barrio María Auxiliadora #2', dob: '2002-03-27', gender: 'Masculino', status: 'ACTIVO' },
+  { id: 'u2', email: 'instructor@uleam.edu.ec', name: 'Luis Del Mónaco', role: 'instructor', phone: '0991234567', dni: '1309876543', country: 'Ecuador', nationality: 'Ecuatoriana', address: 'Manta Central', dob: '1985-08-14', gender: 'Masculino', status: 'ACTIVO' },
+  { id: 'u3', email: 'admin@uleam.edu.ec', name: 'Administrador ULEAM', role: 'admin', phone: '0955555555', dni: '1300000000', country: 'Ecuador', nationality: 'Ecuatoriana', address: 'Campus Manta', dob: '1980-01-01', gender: 'Masculino', status: 'ACTIVO' },
 ];
 
 export const DEFAULT_COURSES = [

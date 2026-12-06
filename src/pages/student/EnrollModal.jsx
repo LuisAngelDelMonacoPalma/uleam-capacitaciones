@@ -12,8 +12,15 @@ export default function EnrollModal({ course, onClose }) {
   const navigate = useNavigate();
   const [enrolling, setEnrolling] = useState(false);
   const isEnrolled = Boolean(getEnrollment(currentUser.id, course.id));
+  const isStaff = currentUser.role === 'instructor' || currentUser.role === 'admin';
 
   const handlePrimary = async () => {
+    if (isStaff) {
+      // Instructors/admins can only view details
+      onClose();
+      navigate(`/course/${course.id}`);
+      return;
+    }
     if (isEnrolled) {
       onClose();
       navigate(`/course/${course.id}`);
@@ -51,7 +58,7 @@ export default function EnrollModal({ course, onClose }) {
         <div className="pt-4 border-t flex justify-end gap-2">
           <button type="button" disabled={enrolling} onClick={onClose} className="px-4 py-2 border rounded-lg text-xs font-bold text-gray-600 disabled:opacity-50">Cancelar</button>
           <button type="button" disabled={enrolling} onClick={handlePrimary} className="px-5 py-2 bg-uleam-red hover:bg-uleam-redHover disabled:opacity-60 text-white rounded-lg text-xs font-bold shadow">
-            {enrolling ? 'Inscribiendo...' : isEnrolled ? 'Ir al Curso' : 'Inscribirme'}
+            {enrolling ? 'Inscribiendo...' : isStaff ? 'Ver curso' : isEnrolled ? 'Ir al Curso' : 'Inscribirme'}
           </button>
         </div>
       </div>

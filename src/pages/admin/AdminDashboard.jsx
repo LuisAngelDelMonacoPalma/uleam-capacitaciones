@@ -68,8 +68,56 @@ function DeleteDraftModal({ course, onCancel, onConfirm, deleting }) {
   );
 }
 
-function CourseActions({ course, onDeleteDraft }) {
-  const { approveCourse, confirmDisableCourse, disableCourse } = useApp();
+function ConfirmDisableModal({ course, onCancel, onConfirm, disabling }) {
+  return (
+    <Modal onClose={disabling ? undefined : onCancel} labelledBy="confirm-disable-title">
+      <div className="bg-white rounded-xl shadow-2xl max-w-sm w-full p-6 text-center space-y-4 border border-gray-200">
+        <div className="w-12 h-12 rounded-full bg-red-100 text-uleam-red flex items-center justify-center mx-auto text-xl">
+          <i className="fa-solid fa-ban"></i>
+        </div>
+        <h3 id="confirm-disable-title" className="text-lg font-bold text-gray-800">¿Deshabilitar curso?</h3>
+        <p className="text-xs text-gray-600">
+          El curso <strong>{course.title}</strong> dejará de estar disponible para estudiantes e instructores. Esta acción no se puede deshacer desde el catálogo.
+        </p>
+        <div className="flex justify-center gap-3 pt-2">
+          <button type="button" disabled={disabling} onClick={onCancel} className="px-4 py-2 border rounded-lg text-xs font-bold text-gray-600 disabled:opacity-50">
+            Cancelar
+          </button>
+          <button type="button" disabled={disabling} onClick={onConfirm} className="px-4 py-2 bg-uleam-red hover:bg-uleam-redHover text-white rounded-lg text-xs font-bold shadow disabled:opacity-60">
+            {disabling ? 'Deshabilitando...' : 'Sí, deshabilitar'}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function ConfirmDeleteModal({ course, onCancel, onConfirm, deleting }) {
+  return (
+    <Modal onClose={deleting ? undefined : onCancel} labelledBy="confirm-delete-title">
+      <div className="bg-white rounded-xl shadow-2xl max-w-sm w-full p-6 text-center space-y-4 border border-gray-200">
+        <div className="w-12 h-12 rounded-full bg-red-100 text-uleam-red flex items-center justify-center mx-auto text-xl">
+          <i className="fa-solid fa-trash-can"></i>
+        </div>
+        <h3 id="confirm-delete-title" className="text-lg font-bold text-gray-800">¿Eliminar curso?</h3>
+        <p className="text-xs text-gray-600">
+          Se eliminará permanentemente el curso <strong>{course.title}</strong>, sus módulos, elementos y archivos adjuntos.
+        </p>
+        <div className="flex justify-center gap-3 pt-2">
+          <button type="button" disabled={deleting} onClick={onCancel} className="px-4 py-2 border rounded-lg text-xs font-bold text-gray-600 disabled:opacity-50">
+            Cancelar
+          </button>
+          <button type="button" disabled={deleting} onClick={onConfirm} className="px-4 py-2 bg-uleam-red hover:bg-uleam-redHover text-white rounded-lg text-xs font-bold shadow disabled:opacity-60">
+            {deleting ? 'Eliminando...' : 'Sí, eliminar'}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function CourseActions({ course, onDeleteDraft, onDisable, onDelete }) {
+  const { approveCourse, confirmDisableCourse, disableCourse, patchCourse } = useApp();
   const { showToast } = useToast();
   const [busy, setBusy] = useState(false);
   const button = 'text-xs px-3 py-1 rounded font-bold disabled:opacity-50';
@@ -95,37 +143,45 @@ function CourseActions({ course, onDeleteDraft }) {
   }
   if (course.status === 'PENDIENTE') {
     return (
-      <button type="button" disabled={busy} onClick={() => runAction(() => approveCourse(course.id), 'Publicación aprobada.')} className={`bg-uleam-green hover:bg-uleam-greenHover text-white ${button}`}>
-        Aprobar Publicación
-      </button>
+      <>
+        <button type="button" disabled={busy} onClick={() => runAction(() => approveCourse(course.id), 'Publicación aprobada.')} className={`bg-uleam-green hover:bg-uleam-greenHover text-white ${button}`}>
+          Aprobar Publicación
+        </button>
+        <button type="button" disabled={busy} onClick={() => onDelete(course)} className={`border border-red-700 text-red-700 hover:bg-red-50 ${button}`}>
+          Eliminar
+        </button>
+      </>
     );
   }
-  if (course.pendingAction === 'DESHABILITACION') {
+  if (course.status === 'PUBLICADO' || course.status === 'EN_EDICION') {
     return (
-      <button type="button" disabled={busy} onClick={() => runAction(() => confirmDisableCourse(course.id), 'Curso deshabilitado.')} className={`bg-red-800 hover:bg-red-900 text-white ${button}`}>
-        Aprobar Deshabilitación
-      </button>
-    );
-  }
-  if (course.status === 'PUBLICADO') {
-    return (
-      <button type="button" disabled={busy} onClick={() => runAction(() => disableCourse(course.id), 'Curso deshabilitado.')} className={`border border-red-600 text-red-600 hover:bg-red-50 ${button}`}>
-        Deshabilitar
-      </button>
+      <>
+        <button type="button" disabled={busy} onClick={() => onDisable(course)} className={`border border-red-600 text-red-600 hover:bg-red-50 ${button}`}>
+          Deshabilitar
+        </button>
+        <button type="button" disabled={busy} onClick={() => onDelete(course)} className={`border border-red-700 text-red-700 hover:bg-red-50 ${button}`}>
+          Eliminar
+        </button>
+      </>
     );
   }
   if (course.status === 'DESHABILITADO') {
     return (
-      <button type="button" disabled={busy} onClick={() => runAction(() => approveCourse(course.id), 'Curso rehabilitado.')} className={`bg-uleam-green hover:bg-uleam-greenHover text-white ${button}`}>
-        Rehabilitar
-      </button>
+      <>
+        <button type="button" disabled={busy} onClick={() => runAction(() => approveCourse(course.id), 'Curso rehabilitado.')} className={`bg-uleam-green hover:bg-uleam-greenHover text-white ${button}`}>
+          Rehabilitar
+        </button>
+        <button type="button" disabled={busy} onClick={() => onDelete(course)} className={`border border-red-700 text-red-700 hover:bg-red-50 ${button}`}>
+          Eliminar
+        </button>
+      </>
     );
   }
   return null;
 }
 
 export default function AdminDashboard() {
-  const { currentUser, users, courses, enrollments, deleteUser, deleteCourse } = useApp();
+  const { currentUser, users, courses, enrollments, deleteUser, deleteCourse, disableCourse } = useApp();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [courseSearch, setCourseSearch] = useState('');
@@ -137,6 +193,10 @@ export default function AdminDashboard() {
   const [deletingUser, setDeletingUser] = useState(false);
   const [draftToDelete, setDraftToDelete] = useState(null);
   const [deletingDraft, setDeletingDraft] = useState(false);
+  const [courseToDisable, setCourseToDisable] = useState(null);
+  const [disablingCourse, setDisablingCourse] = useState(false);
+  const [courseToDelete, setCourseToDelete] = useState(null);
+  const [deletingCourse, setDeletingCourse] = useState(false);
 
   const completedCount = enrollments.filter((enrollment) => {
     const course = courses.find((c) => c.id === enrollment.courseId);
@@ -181,6 +241,34 @@ export default function AdminDashboard() {
     }
   };
 
+  const handleConfirmDisable = async () => {
+    if (!courseToDisable) return;
+    setDisablingCourse(true);
+    try {
+      await disableCourse(courseToDisable.id);
+      showToast(`Curso "${courseToDisable.title}" deshabilitado.`);
+      setCourseToDisable(null);
+    } catch (error) {
+      showToast(error?.message || 'No se pudo deshabilitar el curso.', 'error');
+    } finally {
+      setDisablingCourse(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!courseToDelete) return;
+    setDeletingCourse(true);
+    try {
+      await deleteCourse(courseToDelete.id);
+      showToast(`Curso "${courseToDelete.title}" eliminado.`);
+      setCourseToDelete(null);
+    } catch (error) {
+      showToast(error?.message || 'No se pudo eliminar el curso.', 'error');
+    } finally {
+      setDeletingCourse(false);
+    }
+  };
+
   return (
     <section className="space-y-8">
       {/* Indicadores */}
@@ -206,6 +294,7 @@ export default function AdminDashboard() {
             <select value={courseFilter} onChange={(event) => setCourseFilter(event.target.value)} aria-label="Filtrar por estado" className="px-3 py-1.5 border rounded-lg text-sm bg-white">
               <option value="ALL">Todos los estados</option>
               <option value="PUBLICADO">Publicados</option>
+              <option value="EN_EDICION">En Edición</option>
               <option value="PENDIENTE">Pendientes de Aprobación</option>
               <option value="BORRADOR">Borradores</option>
               <option value="DESHABILITADO">Deshabilitados</option>
@@ -227,7 +316,7 @@ export default function AdminDashboard() {
               <div className="flex flex-wrap items-center gap-2">
                 <button type="button" onClick={() => navigate(`/course/${course.id}`)} className="border text-gray-700 hover:bg-gray-100 text-xs px-3 py-1 rounded font-bold">Ver detalles</button>
                 <button type="button" onClick={() => navigate(`/editor/${course.id}`)} className="bg-uleam-red text-white text-xs px-3 py-1 rounded font-bold">Editar</button>
-                <CourseActions course={course} onDeleteDraft={setDraftToDelete} />
+                <CourseActions course={course} onDeleteDraft={setDraftToDelete} onDisable={setCourseToDisable} onDelete={setCourseToDelete} />
               </div>
             </div>
           ))}
@@ -339,6 +428,22 @@ export default function AdminDashboard() {
           deleting={deletingDraft}
           onCancel={() => setDraftToDelete(null)}
           onConfirm={handleConfirmDeleteDraft}
+        />
+      )}
+      {courseToDisable && (
+        <ConfirmDisableModal
+          course={courseToDisable}
+          disabling={disablingCourse}
+          onCancel={() => setCourseToDisable(null)}
+          onConfirm={handleConfirmDisable}
+        />
+      )}
+      {courseToDelete && (
+        <ConfirmDeleteModal
+          course={courseToDelete}
+          deleting={deletingCourse}
+          onCancel={() => setCourseToDelete(null)}
+          onConfirm={handleConfirmDelete}
         />
       )}
     </section>

@@ -193,10 +193,6 @@ export default function ProfileModal({ userId, onClose }) {
               {(a11y) => <input type="text" {...a11y} {...bind('address')} className={editableClass(form.errors.address)} />}
             </Field>
 
-            <Field {...fieldProps('personalEmail')}>
-              {(a11y) => <input type="email" {...a11y} {...bind('personalEmail')} className={editableClass(form.errors.personalEmail)} />}
-            </Field>
-
             <Field {...fieldProps('dob')}>
               {(a11y) => <input type="date" max={getTodayISO()} {...a11y} {...bind('dob')} className={editableClass(form.errors.dob)} />}
             </Field>

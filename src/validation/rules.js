@@ -67,6 +67,21 @@ export const notFutureDate = (value) =>
 export const minDate = (min) => (value) =>
   !isEmpty(value) && clean(value) < min ? 'Ingrese una fecha de nacimiento válida.' : null;
 
+// Minimum age validation (e.g., 18 years)
+export const minAge = (years) => (value) => {
+  if (isEmpty(value)) return null;
+  const text = clean(value);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return null; // Let validDate handle format
+  const birthDate = new Date(`${text}T00:00:00`);
+  const today = new Date();
+  let age = today.getFullYear() - birthDate.getFullYear();
+  const monthDiff = today.getMonth() - birthDate.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
+    age--;
+  }
+  return age < years ? `Debe tener al menos ${years} años.` : null;
+};
+
 // Compara con otro campo del formulario (p. ej. confirmar contraseña)
 export const sameAs = (otherField, message) => (value, values) =>
   !isEmpty(value) && value !== values?.[otherField] ? message : null;
