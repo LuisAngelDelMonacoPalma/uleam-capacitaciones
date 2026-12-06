@@ -129,6 +129,70 @@ as $$
   );
 $$;
 
+-- Comprueba si un id es un administrador activo sin depender de las políticas RLS de profiles.
+create or replace function public.is_active_admin(target uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.profiles
+    where id = target and role = 'admin' and status = 'ACTIVO'
+  );
+$$;
+
+create or replace function public.get_admin_ids()
+returns setof uuid
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select id
+  from public.profiles
+  where role = 'admin' and status = 'ACTIVO';
+$$;
+
+-- Inserta una notificación para cada administrador activo.
+-- security definer evita que el INSERT del instructor falle por RLS de notifications.
+create or replace function public.notify_admins(message text)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  inserted_count integer;
+begin
+  if auth.uid() is null then
+    raise exception 'No autenticado.';
+  end if;
+
+  if not public.is_staff() then
+    raise exception 'No tienes permiso para notificar a los administradores.';
+  end if;
+
+  if message is null or btrim(message) = '' then
+    raise exception 'El mensaje de la notificación es obligatorio.';
+  end if;
+
+  insert into public.notifications (user_id, text, date_label)
+  select p.id, message, 'Ahora'
+  from public.profiles p
+  where p.role = 'admin' and p.status = 'ACTIVO';
+
+  get diagnostics inserted_count = row_count;
+
+  if inserted_count = 0 then
+    raise exception 'No hay administradores activos para notificar.';
+  end if;
+
+  return inserted_count;
+end;
+$$;
+
 -- Crea automáticamente la fila en public.profiles cuando se crea un usuario en auth.users.
 -- Por seguridad siempre inicia con rol 'estudiante'; luego el administrador asigna el rol deseado.
 create or replace function public.handle_new_user()
@@ -275,6 +339,10 @@ grant select, insert, update, delete on table public.enrollments to authenticate
 grant select, insert, update, delete on table public.notifications to authenticated;
 grant execute on function public.is_admin() to authenticated;
 grant execute on function public.is_staff() to authenticated;
+grant execute on function public.is_active_admin(uuid) to authenticated;
+grant execute on function public.get_admin_ids() to authenticated;
+revoke execute on function public.notify_admins(text) from public, anon;
+grant execute on function public.notify_admins(text) to authenticated;
 revoke execute on function public.admin_delete_user(uuid) from public, anon;
 grant execute on function public.admin_delete_user(uuid) to authenticated;
 
@@ -382,7 +450,25 @@ drop policy if exists "notifications_insert_authenticated" on public.notificatio
 create policy "notifications_insert_authenticated"
   on public.notifications for insert
   to authenticated
-  with check (user_id = auth.uid() or public.is_staff());
+  with check (
+    user_id = auth.uid()
+    or (public.is_staff() and public.is_active_admin(user_id))
+  );
+
+-- El administrador con la sesión abierta recibe la fila nueva sin recargar la página.
+do $$
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+     and not exists (
+       select 1
+       from pg_publication_tables
+       where pubname = 'supabase_realtime'
+         and schemaname = 'public'
+         and tablename = 'notifications'
+     ) then
+    alter publication supabase_realtime add table public.notifications;
+  end if;
+end $$;
 
 drop policy if exists "notifications_delete_own" on public.notifications;
 create policy "notifications_delete_own"
@@ -510,3 +596,5 @@ create policy "course_covers_staff_delete"
   on storage.objects for delete
   to authenticated
   using (bucket_id = 'course-covers' and public.is_staff());
+
+notify pgrst, 'reload schema';

@@ -1,10 +1,17 @@
+import { useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { useToast } from '../context/ToastContext';
 import Modal from './Modal';
 
 export default function NotificationsPanel({ onClose }) {
-  const { notifications, clearNotifications } = useApp();
+  const { notifications, clearNotifications, refreshNotifications } = useApp();
   const { showToast } = useToast();
+
+  useEffect(() => {
+    refreshNotifications().catch((error) => {
+      console.warn('No se pudieron actualizar las notificaciones:', error?.message || error);
+    });
+  }, [refreshNotifications]);
 
   const handleClear = async () => {
     try {

@@ -178,6 +178,35 @@ export async function deletePlatformUser(userId) {
   if (error) throw error;
 }
 
+function isMissingRpc(error, functionName) {
+  const message = `${error?.message || ''} ${error?.details || ''} ${error?.hint || ''}`;
+  return error?.code === 'PGRST202'
+    || error?.code === '42883'
+    || message.includes(functionName);
+}
+
+export async function notifyAdminsInDatabase(message) {
+  const client = assertClient();
+  const { data, error } = await client.rpc('notify_admins', { message });
+  if (error) {
+    const wrapped = new Error(error.message || 'No se pudo notificar a los administradores.');
+    wrapped.missingRpc = isMissingRpc(error, 'notify_admins');
+    throw wrapped;
+  }
+  return data;
+}
+
+export async function fetchNotificationsForUser(userId) {
+  const client = assertClient();
+  const { data, error } = await client
+    .from('notifications')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return (data ?? []).map(mapNotificationRow);
+}
+
 export async function fetchAdminIds() {
   const client = assertClient();
   const { data: rpcData, error: rpcError } = await client.rpc('get_admin_ids');

@@ -7,10 +7,12 @@ import {
   deleteCourseRow,
   deletePlatformUser,
   fetchAdminIds,
+  fetchNotificationsForUser,
   fetchPlatformData,
   fetchProfile,
   insertEnrollmentRow,
   insertNotificationRow,
+  notifyAdminsInDatabase,
   patchCourseRow,
   updateEnrollmentRow,
   updateProfileRow,
@@ -225,17 +227,22 @@ export function AppProvider({ children }) {
   };
 
   const notifyAdmins = async (text) => {
-    const idsFromState = users
+    try {
+      await notifyAdminsInDatabase(text);
+      return;
+    } catch (error) {
+      if (!error?.missingRpc) {
+        throw new Error(error?.message || 'No se pudo notificar a los administradores.');
+      }
+    }
+
+    // Respaldo si todavía no se ejecutó notify_admins en el SQL Editor.
+    let adminIds = users
       .filter((u) => u.role === 'admin' && u.status === 'ACTIVO')
       .map((u) => u.id);
 
-    let adminIds = idsFromState;
     if (adminIds.length === 0) {
-      try {
-        adminIds = await fetchAdminIds();
-      } catch (error) {
-        console.warn('No se pudieron obtener los administradores:', error?.message || error);
-      }
+      adminIds = await fetchAdminIds();
     }
 
     if (currentUser?.role === 'admin' && !adminIds.includes(currentUser.id)) {
@@ -243,10 +250,67 @@ export function AppProvider({ children }) {
     }
 
     const uniqueAdminIds = [...new Set(adminIds)];
-    for (const adminId of uniqueAdminIds) {
-      await addNotification(text, adminId);
+    if (uniqueAdminIds.length === 0) {
+      throw new Error('No hay administradores activos para notificar. Ejecuta la función notify_admins en Supabase.');
+    }
+
+    try {
+      for (const adminId of uniqueAdminIds) {
+        await insertNotificationRow(adminId, text, 'Ahora');
+      }
+    } catch (error) {
+      const denied = error?.code === '42501' || /row-level security/i.test(error?.message || '');
+      if (denied) {
+        throw new Error('La base de datos rechazó la notificación al administrador. Ejecuta de nuevo el bloque de notify_admins en supabase/schema.sql.');
+      }
+      throw new Error(error?.message || 'No se pudo notificar a los administradores.');
     }
   };
+
+  const refreshNotifications = useCallback(async () => {
+    if (!currentUserId || !supabase) return;
+    const rows = await fetchNotificationsForUser(currentUserId);
+    setNotifications(rows);
+  }, [currentUserId]);
+
+  useEffect(() => {
+    if (!currentUserId || !supabase) return undefined;
+
+    const onFocus = () => {
+      refreshNotifications().catch((error) => {
+        console.warn('No se pudieron actualizar las notificaciones:', error?.message || error);
+      });
+    };
+
+    window.addEventListener('focus', onFocus);
+
+    const channel = supabase
+      .channel(`notifications:${currentUserId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'notifications',
+          filter: `user_id=eq.${currentUserId}`,
+        },
+        (payload) => {
+          const created = {
+            id: payload.new.id,
+            userId: payload.new.user_id,
+            text: payload.new.text,
+            date: payload.new.date_label ?? 'Ahora',
+          };
+          setNotifications((prev) => (prev.some((item) => item.id === created.id) ? prev : [created, ...prev]));
+        },
+      )
+      .subscribe();
+
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      supabase.removeChannel(channel);
+    };
+  }, [currentUserId, refreshNotifications]);
 
   const clearNotifications = async () => {
     if (!currentUser) return;
@@ -316,21 +380,10 @@ export function AppProvider({ children }) {
     if (duplicate) {
       throw new Error('Ya existe un curso con ese nombre.');
     }
-    const previous = getCourse(course.id);
     const saved = await upsertCourseRow(course);
     setCourses((prev) =>
       prev.some((c) => c.id === saved.id) ? prev.map((c) => (c.id === saved.id ? saved : c)) : [saved, ...prev],
     );
-
-    if (saved.pendingAction === 'DESHABILITACION' && previous?.pendingAction !== 'DESHABILITACION') {
-      await notifyAdmins(
-        `Solicitud de deshabilitación: el instructor "${currentUser?.name ?? 'desconocido'}" solicita deshabilitar el curso "${saved.title}".`,
-      );
-    } else if (saved.pendingAction === 'ELIMINACION' && previous?.pendingAction !== 'ELIMINACION') {
-      await notifyAdmins(
-        `Solicitud de eliminación: el instructor "${currentUser?.name ?? 'desconocido'}" solicita eliminar el curso "${saved.title}".`,
-      );
-    }
 
     return saved;
   };
@@ -351,20 +404,8 @@ export function AppProvider({ children }) {
   };
 
   const patchCourse = async (courseId, changes) => {
-    const previous = getCourse(courseId);
     const updated = await patchCourseRow(courseId, changes);
     setCourses((prev) => prev.map((course) => (course.id === courseId ? updated : course)));
-
-    if (changes.pendingAction === 'DESHABILITACION' && previous?.pendingAction !== 'DESHABILITACION') {
-      await notifyAdmins(
-        `Solicitud de deshabilitación: el instructor "${currentUser?.name ?? 'desconocido'}" solicita deshabilitar el curso "${updated.title}".`,
-      );
-    } else if (changes.pendingAction === 'ELIMINACION' && previous?.pendingAction !== 'ELIMINACION') {
-      await notifyAdmins(
-        `Solicitud de eliminación: el instructor "${currentUser?.name ?? 'desconocido'}" solicita eliminar el curso "${updated.title}".`,
-      );
-    }
-
     return updated;
   };
 
@@ -390,6 +431,9 @@ export function AppProvider({ children }) {
     const course = getCourse(courseId);
     if (!course) return;
     await patchCourse(courseId, { pendingAction: 'DESHABILITACION' });
+    await notifyAdmins(
+      `Solicitud de deshabilitación: el instructor "${currentUser?.name ?? 'desconocido'}" solicita deshabilitar el curso "${course.title}".`,
+    );
     await addNotification(
       `Solicitud enviada al Administrador para deshabilitar "${course.title}".`,
       currentUser?.id,
@@ -400,6 +444,9 @@ export function AppProvider({ children }) {
     const course = getCourse(courseId);
     if (!course) return;
     await patchCourse(courseId, { pendingAction: 'ELIMINACION' });
+    await notifyAdmins(
+      `Solicitud de eliminación: el instructor "${currentUser?.name ?? 'desconocido'}" solicita eliminar el curso "${course.title}".`,
+    );
     await addNotification(
       `Solicitud enviada al Administrador para eliminar "${course.title}".`,
       currentUser?.id,
@@ -427,6 +474,7 @@ export function AppProvider({ children }) {
     updateUser,
     addNotification,
     notifyAdmins,
+    refreshNotifications,
     clearNotifications,
     enroll,
     completeItem,
