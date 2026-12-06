@@ -61,13 +61,39 @@ function nextModuleTitle(existingModules) {
   return `Módulo ${n}`;
 }
 
+function ItemTypeIcon({ item }) {
+  if (item.type === 'leccion') {
+    return (
+      <div className="w-9 h-9 rounded-full bg-red-100 text-uleam-red flex items-center justify-center shrink-0">
+        <i className="fa-solid fa-video text-sm"></i>
+      </div>
+    );
+  }
+  if (item.type === 'recurso') {
+    const meta = getResourceMeta(item);
+    return (
+      <div className="w-9 h-9 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+        <i className={`fa-solid ${meta.icon} text-sm`}></i>
+      </div>
+    );
+  }
+  return (
+    <div className="w-9 h-9 rounded-full bg-green-100 text-uleam-green flex items-center justify-center shrink-0">
+      <i className="fa-solid fa-list-check text-sm"></i>
+    </div>
+  );
+}
+
 function ItemBadge({ item }) {
   if (item.type === 'leccion') {
-    if (!item.videoUrl) return <span className="text-[11px] text-gray-400">Sin video</span>;
+    if (!item.videoUrl) return <span className="text-[11px] text-gray-400">Lección · Sin video</span>;
     return (
-      <span className="text-[11px] text-gray-500 flex items-center gap-1">
-        <i className="fa-solid fa-film text-uleam-red"></i>
-        {item.fileName || 'Video'} {item.fileSize ? `(${formatFileSize(item.fileSize)})` : ''}
+      <span className="text-[11px] text-gray-500 flex items-center gap-1 truncate">
+        <span className="font-semibold text-gray-600">Lección</span>
+        <span>·</span>
+        <span className="truncate">
+          {item.fileName || 'Video'} {item.fileSize ? `(${formatFileSize(item.fileSize)})` : ''}
+        </span>
       </span>
     );
   }
@@ -75,26 +101,35 @@ function ItemBadge({ item }) {
     const meta = getResourceMeta(item);
     if (meta.isLink) {
       return (
-        <span className="text-[11px] text-blue-600 flex items-center gap-1 truncate max-w-xs">
-          <i className={`fa-solid ${meta.icon}`}></i> Enlace: {item.externalUrl}
+        <span className="text-[11px] text-blue-600 flex items-center gap-1 truncate max-w-md">
+          <span className="font-semibold">Enlace</span>
+          <span>·</span>
+          <span className="truncate">{item.externalUrl}</span>
         </span>
       );
     }
     if (item.fileUrl) {
       return (
-        <span className="text-[11px] text-gray-500 flex items-center gap-1">
-          <i className={`fa-solid ${meta.icon} text-blue-600`}></i>
-          {meta.label}: {item.fileName || 'Archivo'} {item.fileSize ? `(${formatFileSize(item.fileSize)})` : ''}
+        <span className="text-[11px] text-gray-500 flex items-center gap-1 truncate">
+          <span className="font-semibold text-gray-600">{meta.label}</span>
+          <span>·</span>
+          <span className="truncate">
+            {item.fileName || 'Archivo'} {item.fileSize ? `(${formatFileSize(item.fileSize)})` : ''}
+          </span>
         </span>
       );
     }
-    return <span className="text-[11px] text-gray-400">Sin adjunto</span>;
+    return <span className="text-[11px] text-gray-400">Recurso · Sin adjunto</span>;
   }
   const qCount = item.questions?.length ?? 0;
   return (
-    <span className={`text-[11px] flex items-center gap-1.5 ${item.isDraft ? 'text-amber-700 font-semibold' : 'text-uleam-green'}`}>
+    <span className={`text-[11px] flex items-center gap-1.5 ${item.isDraft ? 'text-amber-700 font-semibold' : 'text-uleam-green font-medium'}`}>
       <span>Cuestionario ({qCount} {qCount === 1 ? 'pregunta' : 'preguntas'})</span>
-      {item.isDraft && <span className="bg-amber-100 text-amber-800 text-[10px] px-1.5 py-0.5 rounded font-bold">BORRADOR</span>}
+      {item.isDraft && (
+        <span className="bg-amber-100 text-amber-800 border border-amber-200 text-[10px] px-1.5 py-0.5 rounded font-bold">
+          BORRADOR
+        </span>
+      )}
     </span>
   );
 }
@@ -181,6 +216,7 @@ function CourseEditor({ courseId }) {
   const [armedModuleId, setArmedModuleId] = useState(null);
   const [dragModuleId, setDragModuleId] = useState(null);
   const [dropModuleId, setDropModuleId] = useState(null);
+  const [armedItemId, setArmedItemId] = useState(null);
   const [dragItem, setDragItem] = useState(null); // { moduleId, itemId }
   const [dropItemId, setDropItemId] = useState(null);
 
@@ -350,12 +386,14 @@ function CourseEditor({ courseId }) {
     );
     setDragItem(null);
     setDropItemId(null);
+    setArmedItemId(null);
   };
 
   const handleItemDragEnd = (event) => {
     event.stopPropagation();
     setDragItem(null);
     setDropItemId(null);
+    setArmedItemId(null);
   };
 
   /* ---------- Validación ---------- */
@@ -750,22 +788,48 @@ function CourseEditor({ courseId }) {
         </form>
 
         {/* Módulos */}
-        <div className="border-t pt-4 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
+        <div className="border-t border-gray-200 pt-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
             <div>
-              <h3 className="text-md font-bold text-gray-800">Módulos del Curso</h3>
-              <p className="text-[11px] text-gray-500">Arrastra desde el ícono <i className="fa-solid fa-grip-vertical"></i> para reordenar módulos o elementos.</p>
+              <h3 className="text-base font-bold text-gray-800 flex items-center gap-2">
+                <i className="fa-solid fa-layer-group text-uleam-red"></i>
+                <span>Módulos del Curso</span>
+                <span className="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded border font-bold">
+                  {modules.length} {modules.length === 1 ? 'módulo' : 'módulos'}
+                </span>
+              </h3>
+              <p className="text-xs text-gray-500 mt-0.5">
+                Arrastra desde el ícono <i className="fa-solid fa-grip-vertical mx-0.5 text-gray-400"></i> para reordenar módulos o elementos.
+              </p>
             </div>
-            <button type="button" onClick={addModule} className="bg-uleam-red hover:bg-uleam-redHover text-white px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={addModule}
+              className="bg-uleam-red hover:bg-uleam-redHover text-white px-3.5 py-2 rounded-lg text-xs font-bold shadow flex items-center gap-1.5 self-start sm:self-auto transition"
+            >
               <i className="fa-solid fa-plus"></i> Agregar módulo
             </button>
           </div>
 
           <div className="space-y-4">
-            {modules.length === 0 && <p className="text-xs text-gray-400 italic">Este curso aún no tiene módulos.</p>}
+            {modules.length === 0 && (
+              <div className="text-center py-8 px-4 bg-gray-50 rounded-xl border border-dashed border-gray-300 space-y-2">
+                <i className="fa-solid fa-layer-group text-3xl text-gray-300"></i>
+                <p className="text-xs font-medium text-gray-500">Este curso aún no tiene módulos.</p>
+                <button
+                  type="button"
+                  onClick={addModule}
+                  className="bg-uleam-red hover:bg-uleam-redHover text-white px-3.5 py-1.5 rounded-lg text-xs font-bold shadow inline-flex items-center gap-1.5 transition"
+                >
+                  <i className="fa-solid fa-plus"></i> Agregar primer módulo
+                </button>
+              </div>
+            )}
+
             {modules.map((module) => {
               const isDropTarget = dropModuleId === module.id && dragModuleId !== module.id;
               const isCollapsed = Boolean(collapsedModules[module.id]);
+              const itemCount = module.items.length;
               return (
                 <div
                   key={module.id}
@@ -774,104 +838,130 @@ function CourseEditor({ courseId }) {
                   onDragOver={(event) => handleModuleDragOver(event, module.id)}
                   onDrop={(event) => handleModuleDrop(event, module.id)}
                   onDragEnd={handleModuleDragEnd}
-                  className={`bg-gray-50 border rounded-lg p-4 space-y-3 transition ${
+                  className={`bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm transition ${
                     isDropTarget ? 'border-uleam-red ring-2 ring-red-200' : ''
                   } ${dragModuleId === module.id ? 'opacity-60' : ''}`}
                 >
-                  <div className="flex justify-between items-start gap-2">
+                  <div className="bg-gray-50 border-b border-gray-200 px-4 py-3 flex items-start gap-2.5">
                     <span
                       onMouseDown={() => setArmedModuleId(module.id)}
                       onMouseUp={() => setArmedModuleId(null)}
                       title="Arrastra para mover este módulo"
                       aria-label={`Mover ${module.title}`}
-                      className="text-gray-400 hover:text-gray-700 cursor-grab active:cursor-grabbing px-1.5 py-1.5 mt-0.5 select-none"
+                      className="text-gray-400 hover:text-gray-700 cursor-grab active:cursor-grabbing p-1.5 mt-1 rounded hover:bg-gray-200/60 transition select-none shrink-0"
                     >
                       <i className="fa-solid fa-grip-vertical"></i>
                     </span>
-                    <div className="flex-1">
+                    <div className="flex-1 min-w-0">
                       <input
                         id={`module-title-${module.id}`}
                         type="text"
                         value={module.title}
                         onChange={(event) => renameModule(module.id, event.target.value)}
-                        className={inputClass(moduleErrors[module.id], 'bg-white font-semibold')}
+                        className={inputClass(moduleErrors[module.id], 'bg-white font-bold text-gray-800')}
                       />
                       {moduleErrors[module.id] && (
                         <p className="text-xs text-red-600 font-medium mt-1">{moduleErrors[module.id]}</p>
                       )}
                     </div>
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
+                      <span className="hidden sm:inline-block text-[11px] font-bold text-gray-500 bg-white border border-gray-200 px-2 py-1 rounded-md">
+                        {itemCount} {itemCount === 1 ? 'elemento' : 'elementos'}
+                      </span>
                       <button
                         type="button"
                         onClick={() => setCollapsedModules((prev) => ({ ...prev, [module.id]: !prev[module.id] }))}
-                        className="text-gray-500 hover:text-gray-800 px-2 py-1 text-xs"
+                        className="w-8 h-8 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-600 flex items-center justify-center text-xs transition"
                         title={isCollapsed ? 'Expandir módulo' : 'Contraer módulo'}
+                        aria-label={isCollapsed ? `Expandir ${module.title}` : `Contraer ${module.title}`}
+                        aria-expanded={!isCollapsed}
                       >
                         <i className={`fa-solid ${isCollapsed ? 'fa-chevron-down' : 'fa-chevron-up'}`}></i>
                       </button>
                       <button
                         type="button"
                         onClick={() => removeModule(module.id)}
-                        className="text-red-600 hover:bg-red-50 px-2 py-1 rounded text-xs"
+                        className="w-8 h-8 rounded-lg border border-red-200 bg-white hover:bg-red-50 text-red-600 flex items-center justify-center text-xs transition"
                         title="Eliminar módulo"
+                        aria-label={`Eliminar ${module.title}`}
                       >
-                        <i className="fa-solid fa-trash"></i>
+                        <i className="fa-solid fa-trash-can"></i>
                       </button>
                     </div>
                   </div>
 
                   {!isCollapsed && (
-                    <div className="space-y-2 pl-6">
-                      {module.items.map((item) => {
-                        const isItemDropTarget = dropItemId === item.id && dragItem?.itemId !== item.id;
-                        return (
-                          <div
-                            key={item.id}
-                            draggable
-                            onDragStart={(event) => handleItemDragStart(event, module.id, item.id)}
-                            onDragOver={(event) => handleItemDragOver(event, module.id, item.id)}
-                            onDrop={(event) => handleItemDrop(event, module.id, item.id)}
-                            onDragEnd={handleItemDragEnd}
-                            className={`flex items-center justify-between gap-2 bg-white border rounded-md px-3 py-2 text-xs ${
-                              isItemDropTarget ? 'border-uleam-red ring-2 ring-red-100' : ''
-                            }`}
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span className="text-gray-400 cursor-grab active:cursor-grabbing">
-                                <i className="fa-solid fa-grip-lines"></i>
-                              </span>
-                              <div className="min-w-0">
-                                <p className="font-semibold text-gray-800 truncate">{item.title}</p>
-                                <ItemBadge item={item} />
+                    <>
+                      <div className="divide-y divide-gray-100 bg-white">
+                        {itemCount === 0 && (
+                          <p className="px-4 py-5 text-center text-xs text-gray-400 italic">
+                            Este módulo aún no tiene contenido. Agrega una lección, recurso o evaluación.
+                          </p>
+                        )}
+                        {module.items.map((item) => {
+                          const isItemDropTarget = dropItemId === item.id && dragItem?.itemId !== item.id;
+                          const isDraggingItem = dragItem?.itemId === item.id;
+                          return (
+                            <div
+                              key={item.id}
+                              draggable={armedItemId === item.id}
+                              onDragStart={(event) => handleItemDragStart(event, module.id, item.id)}
+                              onDragOver={(event) => handleItemDragOver(event, module.id, item.id)}
+                              onDrop={(event) => handleItemDrop(event, module.id, item.id)}
+                              onDragEnd={handleItemDragEnd}
+                              className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 hover:bg-gray-50 transition ${
+                                isItemDropTarget ? 'bg-red-50/40 ring-2 ring-inset ring-uleam-red' : ''
+                              } ${isDraggingItem ? 'opacity-60' : ''}`}
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <span
+                                  onMouseDown={() => setArmedItemId(item.id)}
+                                  onMouseUp={() => setArmedItemId(null)}
+                                  title="Arrastra para mover este elemento"
+                                  aria-label={`Mover ${item.title}`}
+                                  className="text-gray-400 hover:text-gray-700 cursor-grab active:cursor-grabbing p-1.5 rounded hover:bg-gray-200/60 transition select-none shrink-0"
+                                >
+                                  <i className="fa-solid fa-grip-vertical"></i>
+                                </span>
+                                <ItemTypeIcon item={item} />
+                                <div className="min-w-0">
+                                  <p className="font-bold text-xs sm:text-sm text-gray-800 truncate">{item.title}</p>
+                                  <ItemBadge item={item} />
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0 pl-8 sm:pl-0">
+                                <button
+                                  type="button"
+                                  onClick={() => setModalState({ moduleId: module.id, item })}
+                                  className="border border-gray-300 bg-white hover:bg-gray-100 text-gray-700 px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition"
+                                >
+                                  <i className="fa-solid fa-pen-to-square"></i>
+                                  <span>Editar</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => removeItem(module.id, item.id)}
+                                  className="border border-red-200 bg-white hover:bg-red-50 hover:border-red-300 text-red-600 px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition"
+                                >
+                                  <i className="fa-solid fa-trash-can"></i>
+                                  <span>Quitar</span>
+                                </button>
                               </div>
                             </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => setModalState({ moduleId: module.id, item })}
-                                className="text-blue-600 hover:underline font-semibold"
-                              >
-                                Editar
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => removeItem(module.id, item.id)}
-                                className="text-red-600 hover:underline font-semibold"
-                              >
-                                Quitar
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                      <button
-                        type="button"
-                        onClick={() => setModalState({ moduleId: module.id, item: null })}
-                        className="text-xs font-bold text-uleam-red hover:underline flex items-center gap-1 pt-1"
-                      >
-                        <i className="fa-solid fa-circle-plus"></i> Agregar contenido o evaluación
-                      </button>
-                    </div>
+                          );
+                        })}
+                      </div>
+                      <div className="bg-gray-50 border-t border-gray-200 px-4 py-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setModalState({ moduleId: module.id, item: null })}
+                          className="border border-uleam-red text-uleam-red bg-white hover:bg-red-50 px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition"
+                        >
+                          <i className="fa-solid fa-circle-plus"></i>
+                          <span>Agregar contenido o evaluación</span>
+                        </button>
+                      </div>
+                    </>
                   )}
                 </div>
               );
@@ -882,10 +972,11 @@ function CourseEditor({ courseId }) {
 
       {modalState && (
         <AddContentModal
-          module={modalModule}
-          item={modalState.item}
+          key={`${modalState.moduleId}-${modalState.item?.id ?? 'new'}`}
+          courseId={draft.id}
+          initialItem={modalState.item}
           canAddQuiz={canAddQuizToModalModule}
-          existingTitles={existingItemTitles}
+          existingItemTitles={existingItemTitles}
           onClose={() => setModalState(null)}
           onSave={saveContentItem}
         />
