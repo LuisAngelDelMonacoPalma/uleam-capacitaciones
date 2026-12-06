@@ -1,4 +1,5 @@
 import { DEFAULT_COVER } from '../data/seed';
+import { formatNotificationDate } from '../utils/dates';
 import { createEphemeralAuthClient, isSupabaseConfigured, supabase } from './supabase';
 
 export function mapProfileRow(row) {
@@ -50,11 +51,13 @@ export function mapEnrollmentRow(row) {
 
 export function mapNotificationRow(row) {
   if (!row) return null;
+  const formattedCreatedAt = row.created_at ? formatNotificationDate(row.created_at) : '';
+  const fallbackDate = row.date_label && row.date_label !== 'Ahora' ? row.date_label : '';
   return {
     id: row.id,
     userId: row.user_id,
     text: row.text,
-    date: row.date_label ?? 'Ahora',
+    date: formattedCreatedAt || fallbackDate || formatNotificationDate(new Date()),
   };
 }
 
@@ -308,7 +311,7 @@ export async function updateEnrollmentRow(userId, courseId, changes) {
   return mapEnrollmentRow(data);
 }
 
-export async function insertNotificationRow(userId, text, dateLabel = 'Ahora') {
+export async function insertNotificationRow(userId, text, dateLabel = formatNotificationDate(new Date())) {
   const client = assertClient();
   const { data: sessionData } = await client.auth.getSession();
   const authUserId = sessionData?.session?.user?.id;

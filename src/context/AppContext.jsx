@@ -12,6 +12,7 @@ import {
   fetchProfile,
   insertEnrollmentRow,
   insertNotificationRow,
+  mapNotificationRow,
   notifyAdminsInDatabase,
   patchCourseRow,
   updateEnrollmentRow,
@@ -19,6 +20,7 @@ import {
   upsertCourseRow,
 } from '../services/supabaseDb';
 import { cleanupCourseStorage } from '../services/supabaseStorage';
+import { formatNotificationDate } from '../utils/dates';
 import { calcProgress } from '../utils/progress';
 import { normalizeName, pickBetterQuizScore } from '../utils/quiz';
 
@@ -215,7 +217,7 @@ export function AppProvider({ children }) {
   const addNotification = async (text, targetUserId = currentUser?.id) => {
     if (!targetUserId) return null;
     try {
-      const created = await insertNotificationRow(targetUserId, text, 'Ahora');
+      const created = await insertNotificationRow(targetUserId, text, formatNotificationDate(new Date()));
       if (targetUserId === currentUser?.id) {
         setNotifications((prev) => [created, ...prev]);
       }
@@ -256,7 +258,7 @@ export function AppProvider({ children }) {
 
     try {
       for (const adminId of uniqueAdminIds) {
-        await insertNotificationRow(adminId, text, 'Ahora');
+        await insertNotificationRow(adminId, text, formatNotificationDate(new Date()));
       }
     } catch (error) {
       const denied = error?.code === '42501' || /row-level security/i.test(error?.message || '');
@@ -295,12 +297,8 @@ export function AppProvider({ children }) {
           filter: `user_id=eq.${currentUserId}`,
         },
         (payload) => {
-          const created = {
-            id: payload.new.id,
-            userId: payload.new.user_id,
-            text: payload.new.text,
-            date: payload.new.date_label ?? 'Ahora',
-          };
+          const created = mapNotificationRow(payload.new);
+          if (!created) return;
           setNotifications((prev) => (prev.some((item) => item.id === created.id) ? prev : [created, ...prev]));
         },
       )
