@@ -8,6 +8,13 @@ export const CATEGORIES = [
   { value: 'Programación', label: 'Programación' },
   { value: 'Redes', label: 'Redes y Telecomunicaciones' },
   { value: 'Diseño', label: 'Diseño y Arquitectura' },
+  { value: 'Inteligencia Artificial', label: 'Inteligencia Artificial y Ciencia de Datos' },
+  { value: 'Ciberseguridad', label: 'Ciberseguridad' },
+  { value: 'Ofimática', label: 'Ofimática y Productividad' },
+  { value: 'Gestión y Liderazgo', label: 'Gestión, Administración y Liderazgo' },
+  { value: 'Docencia e Investigación', label: 'Docencia e Investigación' },
+  { value: 'Idiomas', label: 'Idiomas' },
+  { value: 'Seguridad Laboral', label: 'Seguridad y Salud Ocupacional' },
   { value: 'General', label: 'Capacitación General' },
 ];
 

@@ -16,6 +16,7 @@ function MyCourses() {
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [subtab, setSubtab] = useState('en-curso');
+  const [search, setSearch] = useState('');
   const showCompleted = subtab === 'completados';
   const [withdrawCourse, setWithdrawCourse] = useState(null);
 
@@ -23,7 +24,7 @@ function MyCourses() {
     return null;
   }
 
-  const items = enrollments
+  const tabItems = enrollments
     .filter((enrollment) => enrollment.userId === currentUser.id)
     .map((enrollment) => ({
       enrollment,
@@ -31,6 +32,14 @@ function MyCourses() {
     }))
     .filter(({ course }) => Boolean(course))
     .filter(({ course, enrollment }) => isCourseCompleted(course, enrollment) === showCompleted);
+
+  const query = search.trim().toLowerCase();
+  const items = tabItems.filter(
+    ({ course }) =>
+      course.title.toLowerCase().includes(query) ||
+      (course.description ?? '').toLowerCase().includes(query) ||
+      (course.category ?? '').toLowerCase().includes(query),
+  );
 
   const handleWithdraw = (courseId, courseTitle) => {
     setWithdrawCourse({ courseId, courseTitle });
@@ -49,37 +58,53 @@ function MyCourses() {
 
   return (
     <div className="space-y-4">
-      <div className="flex space-x-3 bg-gray-200 p-1 rounded-lg w-fit text-sm">
-        <button
-          type="button"
-          onClick={() => setSubtab('en-curso')}
-          className={
-            !showCompleted
-              ? 'px-4 py-1.5 rounded-md font-semibold bg-white text-gray-800 shadow-sm'
-              : 'px-4 py-1.5 rounded-md font-semibold text-gray-600 hover:text-gray-900'
-          }
-        >
-          En curso
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubtab('completados')}
-          className={
-            showCompleted
-              ? 'px-4 py-1.5 rounded-md font-semibold bg-white text-gray-800 shadow-sm'
-              : 'px-4 py-1.5 rounded-md font-semibold text-gray-600 hover:text-gray-900'
-          }
-        >
-          Completados
-        </button>
+      <div className="flex flex-col sm:flex-row gap-3 justify-between sm:items-center">
+        <div className="flex space-x-3 bg-gray-200 p-1 rounded-lg w-fit text-sm">
+          <button
+            type="button"
+            onClick={() => setSubtab('en-curso')}
+            className={
+              !showCompleted
+                ? 'px-4 py-1.5 rounded-md font-semibold bg-white text-gray-800 shadow-sm'
+                : 'px-4 py-1.5 rounded-md font-semibold text-gray-600 hover:text-gray-900'
+            }
+          >
+            En curso
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubtab('completados')}
+            className={
+              showCompleted
+                ? 'px-4 py-1.5 rounded-md font-semibold bg-white text-gray-800 shadow-sm'
+                : 'px-4 py-1.5 rounded-md font-semibold text-gray-600 hover:text-gray-900'
+            }
+          >
+            Completados
+          </button>
+        </div>
+
+        <div className="relative w-full sm:w-80">
+          <i className="fa-solid fa-magnifying-glass absolute left-3 top-3 text-gray-400"></i>
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder={showCompleted ? 'Buscar en cursos completados...' : 'Buscar en cursos en curso...'}
+            aria-label={showCompleted ? 'Buscar en cursos completados' : 'Buscar en cursos en curso'}
+            className="w-full pl-9 pr-3 py-2 border rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-uleam-red"
+          />
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {items.length === 0 && (
           <div className="col-span-full text-center py-12 bg-white rounded-xl border border-dashed border-gray-300">
             <i className="fa-solid fa-graduation-cap text-4xl text-gray-300 mb-2"></i>
-            <p className="text-gray-500 text-sm font-medium">No tienes cursos en esta sección.</p>
-            {!showCompleted && (
+            <p className="text-gray-500 text-sm font-medium">
+              {query ? 'No se encontraron cursos que coincidan con tu búsqueda.' : 'No tienes cursos en esta sección.'}
+            </p>
+            {!showCompleted && !query && (
               <Link
                 to="/student/catalogo"
                 className="mt-3 inline-block text-xs bg-uleam-red text-white font-bold px-3 py-1.5 rounded"

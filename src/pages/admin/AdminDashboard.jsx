@@ -193,6 +193,7 @@ export default function AdminDashboard() {
   const [courseSearch, setCourseSearch] = useState('');
   const [courseFilter, setCourseFilter] = useState('ALL');
   const [userSearch, setUserSearch] = useState('');
+  const [draftSearch, setDraftSearch] = useState('');
   const [profileUserId, setProfileUserId] = useState(null);
   const [showCreateUser, setShowCreateUser] = useState(false);
   const [userToDelete, setUserToDelete] = useState(null);
@@ -219,6 +220,13 @@ export default function AdminDashboard() {
 
   const myDrafts = courses.filter(
     (course) => course.instructorId === currentUser.id && (course.status === 'BORRADOR' || course.status === 'EN_EDICION'),
+  );
+  const draftText = draftSearch.trim().toLowerCase();
+  const filteredDrafts = myDrafts.filter(
+    (course) =>
+      course.title.toLowerCase().includes(draftText) ||
+      (course.description ?? '').toLowerCase().includes(draftText) ||
+      (course.category ?? '').toLowerCase().includes(draftText),
   );
 
   const handleConfirmDeleteUser = async () => {
@@ -398,19 +406,31 @@ export default function AdminDashboard() {
 
       {/* Borradores propios del administrador */}
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 space-y-4">
-        <div className="flex justify-between items-center border-b pb-3">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b pb-3">
           <h3 className="text-lg font-bold text-gray-800">Mis borradores</h3>
-          <button type="button" onClick={() => navigate('/editor')} className="bg-uleam-red hover:bg-uleam-redHover text-white px-3 py-1.5 rounded-lg text-xs font-bold shadow flex items-center gap-1.5">
-            <i className="fa-solid fa-plus"></i> Crear nuevo curso
-          </button>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+            <input
+              type="search"
+              value={draftSearch}
+              onChange={(event) => setDraftSearch(event.target.value)}
+              placeholder="Buscar borrador..."
+              aria-label="Buscar borrador"
+              className="px-3 py-1.5 border rounded-lg text-sm w-full sm:w-64"
+            />
+            <button type="button" onClick={() => navigate('/editor')} className="bg-uleam-red hover:bg-uleam-redHover text-white px-3 py-1.5 rounded-lg text-xs font-bold shadow flex items-center justify-center gap-1.5 shrink-0">
+              <i className="fa-solid fa-plus"></i> Crear nuevo curso
+            </button>
+          </div>
         </div>
 
         <div className="h-[24rem] overflow-y-auto pr-2">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 content-start">
-            {myDrafts.length === 0 && (
-              <p className="col-span-full text-center py-8 text-gray-500 text-sm">No tienes borradores asignados.</p>
+            {filteredDrafts.length === 0 && (
+              <p className="col-span-full text-center py-8 text-gray-500 text-sm">
+                {draftText ? 'No se encontraron borradores que coincidan con tu búsqueda.' : 'No tienes borradores asignados.'}
+              </p>
             )}
-            {myDrafts.map((course) => {
+            {filteredDrafts.map((course) => {
               const [badgeClass, badgeLabel] = DRAFT_BADGE[course.status] ?? DRAFT_BADGE.BORRADOR;
               return (
                 <div key={course.id} className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm flex flex-col justify-between">

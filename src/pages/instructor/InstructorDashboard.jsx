@@ -42,12 +42,20 @@ export default function InstructorDashboard() {
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [tab, setTab] = useState('creados');
+  const [search, setSearch] = useState('');
   const [draftToDelete, setDraftToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
   const mine = courses.filter((course) => course.instructorId === currentUser.id);
-  const visible = mine.filter((course) =>
+  const tabCourses = mine.filter((course) =>
     tab === 'creados' ? ['PUBLICADO', 'EN_EDICION', 'PENDIENTE', 'DESHABILITADO'].includes(course.status) : course.status === 'BORRADOR',
+  );
+  const query = search.trim().toLowerCase();
+  const visible = tabCourses.filter(
+    (course) =>
+      course.title.toLowerCase().includes(query) ||
+      (course.description ?? '').toLowerCase().includes(query) ||
+      (course.category ?? '').toLowerCase().includes(query),
   );
 
   const handleConfirmDelete = async () => {
@@ -82,8 +90,29 @@ export default function InstructorDashboard() {
         </div>
       </div>
 
+      <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="relative w-full sm:w-80">
+          <i className="fa-solid fa-magnifying-glass absolute left-3 top-3 text-gray-400"></i>
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder={tab === 'creados' ? 'Buscar en cursos creados...' : 'Buscar en borradores...'}
+            aria-label={tab === 'creados' ? 'Buscar en cursos creados' : 'Buscar en borradores'}
+            className="w-full pl-9 pr-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-uleam-red"
+          />
+        </div>
+        <span className="text-xs text-gray-500 font-medium">
+          {visible.length} {visible.length === 1 ? 'curso' : 'cursos'}
+        </span>
+      </div>
+
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {visible.length === 0 && <p className="col-span-full text-center py-8 text-gray-500 text-sm">No tienes cursos en esta categoría.</p>}
+        {visible.length === 0 && (
+          <p className="col-span-full text-center py-8 text-gray-500 text-sm">
+            {query ? 'No se encontraron cursos que coincidan con tu búsqueda.' : 'No tienes cursos en esta categoría.'}
+          </p>
+        )}
         {visible.map((course) => {
           const [badgeClass, badgeLabel] = STATUS_BADGE[course.status] ?? STATUS_BADGE.BORRADOR;
           return (

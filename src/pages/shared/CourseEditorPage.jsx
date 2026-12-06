@@ -30,6 +30,7 @@ import { courseSchema, moduleTitleSchema } from '../../validation/schemas';
 import AddContentModal from './AddContentModal';
 
 const FIELDS = Object.keys(courseSchema);
+const MAX_MODULE_ITEMS = 20;
 
 const newCourse = (user) => ({
   id: uid('c'),
@@ -167,6 +168,32 @@ function DeleteDraftModal({ title, deleting, onCancel, onConfirm }) {
   );
 }
 
+function DeleteModuleModal({ module, onCancel, onConfirm }) {
+  const count = module.items.length;
+  return (
+    <Modal onClose={onCancel} labelledBy="delete-module-title">
+      <div className="bg-white rounded-xl shadow-2xl max-w-sm w-full p-6 text-center space-y-4 border border-gray-200">
+        <div className="w-12 h-12 rounded-full bg-red-100 text-uleam-red flex items-center justify-center mx-auto text-xl">
+          <i className="fa-solid fa-trash-can"></i>
+        </div>
+        <h3 id="delete-module-title" className="text-lg font-bold text-gray-800">¿Eliminar módulo?</h3>
+        <p className="text-xs text-gray-600">
+          Se eliminará el módulo <strong>{module.title.trim() || 'sin nombre'}</strong>
+          {count > 0 ? ` junto con sus ${count} ${count === 1 ? 'elemento' : 'elementos'}` : ''}.
+        </p>
+        <div className="flex justify-center gap-3 pt-2">
+          <button type="button" onClick={onCancel} className="px-4 py-2 border rounded-lg text-xs font-bold text-gray-600 hover:bg-gray-50">
+            Cancelar
+          </button>
+          <button type="button" onClick={onConfirm} className="px-4 py-2 bg-uleam-red hover:bg-uleam-redHover text-white rounded-lg text-xs font-bold shadow">
+            Sí, eliminar
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 // Cada curso (o curso nuevo) abre con su propio estado de edición
 export default function CourseEditorPage() {
   const { courseId } = useParams();
@@ -220,6 +247,7 @@ function CourseEditor({ courseId }) {
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deletingDraft, setDeletingDraft] = useState(false);
+  const [moduleToDelete, setModuleToDelete] = useState(null);
 
   // Drag & Drop state
   const [armedModuleId, setArmedModuleId] = useState(null);
@@ -311,9 +339,24 @@ function CourseEditor({ courseId }) {
     setModuleErrors(computeModuleErrors(next));
   };
 
+  const openAddItemModal = (moduleId) => {
+    const targetModule = modules.find((m) => m.id === moduleId);
+    if (targetModule && targetModule.items.length >= MAX_MODULE_ITEMS) {
+      showToast(`Cada módulo puede tener como máximo ${MAX_MODULE_ITEMS} elementos.`, 'error');
+      return;
+    }
+    setModalState({ moduleId, item: null });
+  };
+
   const saveContentItem = (savedItem) => {
     if (!modalState) return;
     const { moduleId, item: editingItem } = modalState;
+    const targetModule = modules.find((m) => m.id === moduleId);
+    if (!editingItem && targetModule && targetModule.items.length >= MAX_MODULE_ITEMS) {
+      showToast(`Cada módulo puede tener como máximo ${MAX_MODULE_ITEMS} elementos.`, 'error');
+      setModalState(null);
+      return;
+    }
     setModules((prev) =>
       prev.map((m) => {
         if (m.id !== moduleId) return m;
@@ -467,6 +510,10 @@ function CourseEditor({ courseId }) {
     for (const module of modules) {
       if (module.items.length === 0) {
         showToast(`El módulo "${module.title}" debe tener al menos un elemento.`, 'error');
+        return false;
+      }
+      if (module.items.length > MAX_MODULE_ITEMS) {
+        showToast(`El módulo "${module.title}" no puede tener más de ${MAX_MODULE_ITEMS} elementos.`, 'error');
         return false;
       }
       if (!module.items.some((i) => i.type !== 'evaluacion')) {
@@ -890,7 +937,7 @@ function CourseEditor({ courseId }) {
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
                       <span className="hidden sm:inline-block text-[11px] font-bold text-gray-500 bg-white border border-gray-200 px-2 py-1 rounded-md">
-                        {itemCount} {itemCount === 1 ? 'elemento' : 'elementos'}
+                        {itemCount}/{MAX_MODULE_ITEMS} {itemCount === 1 ? 'elemento' : 'elementos'}
                       </span>
                       <button
                         type="button"
@@ -904,7 +951,7 @@ function CourseEditor({ courseId }) {
                       </button>
                       <button
                         type="button"
-                        onClick={() => removeModule(module.id)}
+                        onClick={() => setModuleToDelete(module)}
                         className="w-8 h-8 rounded-lg border border-red-200 bg-white hover:bg-red-50 text-red-600 flex items-center justify-center text-xs transition"
                         title="Eliminar módulo"
                         aria-label={`Eliminar ${module.title}`}
@@ -975,15 +1022,21 @@ function CourseEditor({ courseId }) {
                           );
                         })}
                       </div>
-                      <div className="bg-gray-50 border-t border-gray-200 px-4 py-2.5">
+                      <div className="bg-gray-50 border-t border-gray-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
                         <button
                           type="button"
-                          onClick={() => setModalState({ moduleId: module.id, item: null })}
-                          className="border border-uleam-red text-uleam-red bg-white hover:bg-red-50 px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition"
+                          disabled={itemCount >= MAX_MODULE_ITEMS}
+                          onClick={() => openAddItemModal(module.id)}
+                          className="border border-uleam-red text-uleam-red bg-white hover:bg-red-50 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition"
                         >
                           <i className="fa-solid fa-circle-plus"></i>
                           <span>Agregar contenido o evaluación</span>
                         </button>
+                        {itemCount >= MAX_MODULE_ITEMS && (
+                          <span className="text-[11px] text-amber-700 font-semibold">
+                            Límite máximo de {MAX_MODULE_ITEMS} elementos por módulo alcanzado.
+                          </span>
+                        )}
                       </div>
                     </>
                   )}
@@ -1012,6 +1065,17 @@ function CourseEditor({ courseId }) {
           deleting={deletingDraft}
           onCancel={() => setConfirmDelete(false)}
           onConfirm={handleDeleteDraft}
+        />
+      )}
+
+      {moduleToDelete && (
+        <DeleteModuleModal
+          module={moduleToDelete}
+          onCancel={() => setModuleToDelete(null)}
+          onConfirm={() => {
+            removeModule(moduleToDelete.id);
+            setModuleToDelete(null);
+          }}
         />
       )}
     </section>
