@@ -32,6 +32,29 @@ import AddContentModal from './AddContentModal';
 const FIELDS = Object.keys(courseSchema);
 const MAX_MODULE_ITEMS = 20;
 
+const EDITOR_STATUS_BADGE = {
+  PUBLICADO: ['bg-green-100 text-green-700', 'Publicado'],
+  EN_EDICION: ['bg-blue-100 text-blue-700', 'En Edición'],
+  PENDIENTE: ['bg-yellow-100 text-yellow-800', 'Pendiente Admin'],
+  BORRADOR: ['bg-gray-100 text-gray-600', 'Borrador'],
+  DESHABILITADO: ['bg-red-100 text-red-700', 'Deshabilitado'],
+};
+
+function buildCourseSnapshot({ title, category, description, instructorId, cover, modules }) {
+  return JSON.stringify({
+    title: String(title ?? '').trim(),
+    category: category || 'Programación',
+    description: String(description ?? '').trim(),
+    instructorId: instructorId ?? '',
+    cover: cover || DEFAULT_COVER,
+    modules: (modules ?? []).map((m) => ({
+      id: m.id,
+      title: String(m.title ?? '').trim(),
+      items: (m.items ?? []).map((item) => ({ ...item })),
+    })),
+  });
+}
+
 const newCourse = (user) => ({
   id: uid('c'),
   title: '',
@@ -226,14 +249,15 @@ function CourseEditor({ courseId }) {
       || u.id === existing?.instructorId,
   );
 
-  const [draft] = useState(() => (existing ? JSON.parse(JSON.stringify(existing)) : newCourse(currentUser)));
+  const [draft, setDraft] = useState(() => (existing ? JSON.parse(JSON.stringify(existing)) : newCourse(currentUser)));
   const form = useForm({ title: draft.title, category: draft.category, description: draft.description }, courseSchema);
   const [titleDupError, setTitleDupError] = useState('');
-  const [instructorId, setInstructorId] = useState(() => {
-    if (!isAdmin) return draft.instructorId;
-    const valid = assignableUsers.some((u) => u.id === draft.instructorId);
-    return valid ? draft.instructorId : currentUser.id;
-  });
+  const initialInstructorId = !isAdmin
+    ? draft.instructorId
+    : assignableUsers.some((u) => u.id === draft.instructorId)
+      ? draft.instructorId
+      : currentUser.id;
+  const [instructorId, setInstructorId] = useState(initialInstructorId);
   const [instructorError, setInstructorError] = useState('');
 
   const [cover, setCover] = useState(draft.cover || DEFAULT_COVER);
@@ -242,6 +266,16 @@ function CourseEditor({ courseId }) {
   const [coverError, setCoverError] = useState('');
 
   const [modules, setModules] = useState(draft.modules);
+  const [savedSnapshot, setSavedSnapshot] = useState(() =>
+    buildCourseSnapshot({
+      title: draft.title,
+      category: draft.category,
+      description: draft.description,
+      instructorId: initialInstructorId,
+      cover: draft.cover || DEFAULT_COVER,
+      modules: draft.modules,
+    }),
+  );
   const [moduleErrors, setModuleErrors] = useState({});
   const [modalState, setModalState] = useState(null); // { moduleId, item: object | null }
   const [saving, setSaving] = useState(false);
@@ -589,7 +623,53 @@ function CourseEditor({ courseId }) {
     };
   };
 
+  const syncSavedState = (saved) => {
+    const cloned = JSON.parse(JSON.stringify(saved));
+    setDraft(cloned);
+    form.reset({ title: cloned.title, category: cloned.category, description: cloned.description });
+    setModules(cloned.modules);
+    setCover(cloned.cover || DEFAULT_COVER);
+    const nextInstructorId = isAdmin ? (cloned.instructorId || currentUser.id) : cloned.instructorId;
+    setInstructorId(nextInstructorId);
+    setSavedSnapshot(
+      buildCourseSnapshot({
+        title: cloned.title,
+        category: cloned.category,
+        description: cloned.description,
+        instructorId: nextInstructorId,
+        cover: cloned.cover || DEFAULT_COVER,
+        modules: cloned.modules,
+      }),
+    );
+  };
+
+  const currentSnapshot = buildCourseSnapshot({
+    title: form.values.title,
+    category: form.values.category,
+    description: form.values.description,
+    instructorId,
+    cover,
+    modules,
+  });
+  const hasChanges = Boolean(coverFile) || currentSnapshot !== savedSnapshot;
+  const hasSavedDraft = Boolean(existing);
+  const isPublished = existing?.status === 'PUBLICADO';
+  const alreadyPendingApproval =
+    !isAdmin &&
+    ((existing?.status === 'PENDIENTE' && existing?.pendingAction === 'PUBLICACION') ||
+      (existing?.status === 'EN_EDICION' && existing?.pendingAction === 'APROBACION_EDICION'));
+  const submitDisabled =
+    saving ||
+    isPublished ||
+    (!isAdmin && (!hasSavedDraft || (alreadyPendingApproval && !hasChanges)));
+  const disableAlreadyRequested = existing?.pendingAction === 'DESHABILITACION';
+  const deleteAlreadyRequested = existing?.pendingAction === 'ELIMINACION';
+
   const saveDraft = async () => {
+    if (!hasChanges) {
+      showToast('No hay cambios por guardar en el borrador.', 'info');
+      return;
+    }
     if (!validateForDraft()) return;
     setSaving(true);
     try {
@@ -608,6 +688,7 @@ function CourseEditor({ courseId }) {
       }
 
       const saved = await saveCourse(buildCourse({ status: draftStatus, pendingAction: draftPendingAction }, resolvedCover));
+      syncSavedState(saved);
       showToast('Borrador guardado correctamente.');
       if (!courseId) {
         navigate(`/editor/${saved.id}`, { replace: true });
@@ -620,26 +701,38 @@ function CourseEditor({ courseId }) {
   };
 
   const submitForPublish = async () => {
+    if (isPublished) {
+      showToast('Este curso ya se encuentra publicado. Guarda un borrador con tus cambios antes de continuar.', 'info');
+      return;
+    }
+    if (!isAdmin && !hasSavedDraft) {
+      showToast('Debes guardar un borrador del curso antes de solicitar su aprobación.', 'error');
+      return;
+    }
     if (!validateForPublish()) return;
     setSaving(true);
     try {
       const resolvedCover = await resolveCoverBeforeSave();
+      let saved;
       if (isAdmin) {
-        await saveCourse(buildCourse({ status: 'PUBLICADO', pendingAction: null }, resolvedCover));
+        saved = await saveCourse(buildCourse({ status: 'PUBLICADO', pendingAction: null }, resolvedCover));
         showToast('Curso publicado en la plataforma.');
       } else {
         const isEditOfPublished = existing && (existing.status === 'PUBLICADO' || existing.status === 'EN_EDICION');
-        const nextStatus = isEditOfPublished ? existing.status : 'PENDIENTE';
+        const nextStatus = isEditOfPublished ? 'EN_EDICION' : 'PENDIENTE';
         const nextPendingAction = isEditOfPublished ? 'APROBACION_EDICION' : 'PUBLICACION';
         const course = buildCourse({ status: nextStatus, pendingAction: nextPendingAction }, resolvedCover);
-        await saveCourse(course);
+        saved = await saveCourse(course);
         await notifyAdmins(
           `Solicitud de aprobación: el instructor "${currentUser?.name ?? 'desconocido'}" solicita aprobar "${course.title}".`,
         );
         await addNotification(`Solicitud enviada al Administrador para publicar "${course.title}".`, currentUser.id);
         showToast('Solicitud de aprobación enviada al administrador.');
       }
-      navigate(home);
+      syncSavedState(saved);
+      if (!courseId) {
+        navigate(`/editor/${saved.id}`, { replace: true });
+      }
     } catch (error) {
       showToast(error?.message || 'No se pudo guardar el curso.', 'error');
     } finally {
@@ -652,8 +745,8 @@ function CourseEditor({ courseId }) {
     setSaving(true);
     try {
       await requestDisableCourse(existing.id);
+      setDraft((prev) => ({ ...prev, pendingAction: 'DESHABILITACION' }));
       showToast('Solicitud de deshabilitar enviada al administrador.');
-      navigate(home);
     } catch (error) {
       showToast(error?.message || 'No se pudo enviar la solicitud.', 'error');
     } finally {
@@ -666,8 +759,8 @@ function CourseEditor({ courseId }) {
     setSaving(true);
     try {
       await requestDeleteCourse(existing.id);
+      setDraft((prev) => ({ ...prev, pendingAction: 'ELIMINACION' }));
       showToast('Solicitud de eliminación enviada al administrador.');
-      navigate(home);
     } catch (error) {
       showToast(error?.message || 'No se pudo enviar la solicitud.', 'error');
     } finally {
@@ -738,10 +831,20 @@ function CourseEditor({ courseId }) {
 
       <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200 space-y-6">
         <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 border-b pb-4">
-          <h2 className="text-xl font-bold text-uleam-red flex items-center gap-2">
-            <i className="fa-solid fa-pen-to-square"></i>
-            <span>{existing ? 'Editar curso' : 'Crear curso'}</span>
-          </h2>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="text-xl font-bold text-uleam-red flex items-center gap-2">
+              <i className="fa-solid fa-pen-to-square"></i>
+              <span>{existing ? 'Editar curso' : 'Crear curso'}</span>
+            </h2>
+            {existing && (() => {
+              const [badgeClass, badgeLabel] = EDITOR_STATUS_BADGE[existing.status] ?? EDITOR_STATUS_BADGE.BORRADOR;
+              return (
+                <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded ${badgeClass}`}>
+                  {badgeLabel}
+                </span>
+              );
+            })()}
+          </div>
           <div className="flex flex-wrap gap-2">
             {canDeleteDraft && (
               <button
@@ -753,28 +856,81 @@ function CourseEditor({ courseId }) {
                 <i className="fa-solid fa-trash mr-1"></i> Eliminar borrador
               </button>
             )}
-            <button type="button" disabled={saving} onClick={saveDraft} className="bg-gray-600 hover:bg-gray-700 text-white px-3 py-1.5 rounded text-xs font-bold disabled:opacity-50">
+            <button
+              type="button"
+              disabled={saving || !hasChanges}
+              onClick={saveDraft}
+              title={!hasChanges ? 'Realiza algún cambio para guardar el borrador.' : undefined}
+              className="bg-gray-600 hover:bg-gray-700 text-white px-3 py-1.5 rounded text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed"
+            >
               {saving ? 'Guardando...' : 'Guardar Borrador'}
             </button>
-            <button type="button" disabled={saving} onClick={submitForPublish} className="bg-uleam-red hover:bg-uleam-redHover text-white px-3 py-1.5 rounded text-xs font-bold shadow disabled:opacity-60">
-              {saving ? 'Guardando...' : isAdmin ? 'Publicar' : 'Solicitar Aprobación'}
+            <button
+              type="button"
+              disabled={submitDisabled}
+              onClick={submitForPublish}
+              title={
+                isPublished
+                  ? 'El curso ya está publicado. Guarda un borrador con nuevos cambios si deseas actualizarlo.'
+                  : !isAdmin && !hasSavedDraft
+                    ? 'Primero debes guardar un borrador del curso.'
+                    : alreadyPendingApproval && !hasChanges
+                      ? 'Ya enviaste una solicitud de aprobación para la versión actual.'
+                      : undefined
+              }
+              className="bg-uleam-red hover:bg-uleam-redHover text-white px-3 py-1.5 rounded text-xs font-bold shadow disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              {saving
+                ? 'Guardando...'
+                : isAdmin
+                  ? 'Publicar'
+                  : alreadyPendingApproval && !hasChanges
+                    ? 'Aprobación solicitada'
+                    : 'Solicitar Aprobación'}
             </button>
             {canRequestDisable && (
-              <button type="button" disabled={saving} onClick={requestDisable} className="bg-red-800 hover:bg-red-900 text-white px-3 py-1.5 rounded text-xs font-bold disabled:opacity-50">
-                Solicitar deshabilitación
+              <button
+                type="button"
+                disabled={saving || disableAlreadyRequested}
+                onClick={requestDisable}
+                className="bg-red-800 hover:bg-red-900 text-white px-3 py-1.5 rounded text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {disableAlreadyRequested ? 'Deshabilitación solicitada' : 'Solicitar deshabilitación'}
               </button>
             )}
             {canRequestDelete && (
-              <button type="button" disabled={saving} onClick={handleRequestDelete} className="bg-red-900 hover:bg-red-950 text-white px-3 py-1.5 rounded text-xs font-bold disabled:opacity-50">
-                <i className="fa-solid fa-trash mr-1"></i> Solicitar eliminación
+              <button
+                type="button"
+                disabled={saving || deleteAlreadyRequested}
+                onClick={handleRequestDelete}
+                className="bg-red-900 hover:bg-red-950 text-white px-3 py-1.5 rounded text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <i className="fa-solid fa-trash mr-1"></i>{' '}
+                {deleteAlreadyRequested ? 'Eliminación solicitada' : 'Solicitar eliminación'}
               </button>
             )}
           </div>
         </div>
 
+        {!isAdmin && !hasSavedDraft && (
+          <p className="text-xs bg-amber-50 border border-amber-200 text-amber-800 rounded-md px-3 py-2 flex items-center gap-2">
+            <i className="fa-solid fa-circle-info"></i>
+            <span>Guarda primero un borrador del curso para habilitar el envío de solicitud de aprobación.</span>
+          </p>
+        )}
+
+        {existing?.status === 'PENDIENTE' && !isAdmin && (
+          <p className="text-xs bg-amber-50 border border-amber-200 text-amber-800 rounded-md px-3 py-2 flex items-center gap-2">
+            <i className="fa-solid fa-clock"></i>
+            <span>Este curso está pendiente de aprobación por el administrador.</span>
+          </p>
+        )}
+
         {existing?.status === 'EN_EDICION' && !isAdmin && (
           <p className="text-xs bg-blue-50 border border-blue-200 text-blue-800 rounded-md px-3 py-2">
-            Este curso está en edición. Los cambios se aplicarán al solicitar aprobación.
+            {existing.pendingAction === 'APROBACION_EDICION'
+              ? 'Este curso tiene una solicitud de aprobación de edición pendiente ante el Administrador.'
+              : 'Este curso está en edición. Los cambios se aplicarán al solicitar aprobación.'}
           </p>
         )}
 

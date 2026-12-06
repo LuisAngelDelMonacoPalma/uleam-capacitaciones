@@ -19,6 +19,13 @@ const SOURCE_LABEL = {
 };
 const LOCKED_CLASS = 'bg-gray-100 text-gray-500 cursor-not-allowed';
 
+function buildProfileSnapshot({ values, role, status, canManageRole }) {
+  return JSON.stringify({
+    ...Object.fromEntries(EDITABLE.map((name) => [name, String(values?.[name] ?? '').trim()])),
+    ...(canManageRole ? { role: role ?? 'estudiante', status: status ?? 'ACTIVO' } : {}),
+  });
+}
+
 /* Perfil de usuario. El correo institucional y la cédula se muestran pero no se pueden modificar.
    Un administrador editando a otro usuario no administrador puede ajustar su rol (estudiante/instructor) o estado.
    Un administrador no puede modificar el perfil de otro administrador. */
@@ -46,9 +53,27 @@ export default function ProfileModal({ userId, onClose }) {
   const current = form.values.country;
   const countryOptions = current && !countries.includes(current) ? [current, ...countries] : countries;
 
+  const initialSnapshot = buildProfileSnapshot({
+    values: user,
+    role: user.role ?? 'estudiante',
+    status: user.status ?? 'ACTIVO',
+    canManageRole,
+  });
+  const currentSnapshot = buildProfileSnapshot({
+    values: form.values,
+    role,
+    status,
+    canManageRole,
+  });
+  const hasChanges = currentSnapshot !== initialSnapshot;
+
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (!canEdit) return;
+    if (!hasChanges) {
+      showToast('No hay cambios por guardar en el perfil.', 'info');
+      return;
+    }
 
     const errors = form.validateAll();
     const firstInvalid = EDITABLE.find((name) => errors[name]);
@@ -214,7 +239,12 @@ export default function ProfileModal({ userId, onClose }) {
               {canEdit ? 'Cancelar' : 'Cerrar'}
             </button>
             {canEdit && (
-              <button type="submit" disabled={saving} className="px-4 py-2 bg-uleam-red hover:bg-uleam-redHover disabled:opacity-60 text-white rounded text-xs font-bold shadow">
+              <button
+                type="submit"
+                disabled={saving || !hasChanges}
+                title={!hasChanges ? 'Realiza algún cambio para guardar.' : undefined}
+                className="px-4 py-2 bg-uleam-red hover:bg-uleam-redHover disabled:opacity-60 disabled:cursor-not-allowed text-white rounded text-xs font-bold shadow"
+              >
                 {saving ? 'Guardando...' : 'Guardar cambios'}
               </button>
             )}

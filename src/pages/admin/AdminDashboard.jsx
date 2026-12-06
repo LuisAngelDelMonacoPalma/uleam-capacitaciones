@@ -162,6 +162,16 @@ function CourseActions({ course, onDeleteDraft, onDisable, onDelete }) {
   if (course.status === 'PUBLICADO' || course.status === 'EN_EDICION') {
     return (
       <>
+        {course.pendingAction === 'APROBACION_EDICION' && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => runAction(() => approveCourse(course.id), 'Edición aprobada y curso publicado.')}
+            className={`bg-uleam-green hover:bg-uleam-greenHover text-white ${button}`}
+          >
+            Aprobar Edición
+          </button>
+        )}
         <button type="button" disabled={busy} onClick={() => onDisable(course)} className={`border border-red-600 text-red-600 hover:bg-red-50 ${button}`}>
           Deshabilitar
         </button>
@@ -328,9 +338,14 @@ export default function AdminDashboard() {
           {filteredCourses.map((course) => (
             <div key={course.id} className="p-3 border rounded-lg flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 hover:bg-gray-50">
               <div>
-                <div className="flex items-center space-x-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="font-bold text-sm text-gray-800">{course.title}</span>
                   <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-gray-100">{course.status}</span>
+                  {course.pendingAction === 'APROBACION_EDICION' && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">
+                      Edición pendiente
+                    </span>
+                  )}
                 </div>
                 <p className="text-xs text-gray-500">Docente: {course.instructorName || 'Sin asignar'} | Categoría: {course.category}</p>
               </div>

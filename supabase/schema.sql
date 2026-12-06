@@ -42,11 +42,19 @@ create table if not exists public.courses (
   description text not null default '',
   cover text not null default 'default',
   status text not null default 'BORRADOR' check (status in ('BORRADOR', 'PENDIENTE', 'PUBLICADO', 'DESHABILITADO', 'EN_EDICION')),
-  pending_action text check (pending_action in ('PUBLICACION', 'DESHABILITACION', 'ELIMINACION') or pending_action is null),
+  pending_action text check (pending_action in ('PUBLICACION', 'APROBACION_EDICION', 'DESHABILITACION', 'ELIMINACION') or pending_action is null),
   modules jsonb not null default '[]'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Asegura que bases existentes actualicen la restricción si se re-ejecuta el script
+alter table public.courses
+  drop constraint if exists courses_pending_action_check;
+
+alter table public.courses
+  add constraint courses_pending_action_check
+  check (pending_action in ('PUBLICACION', 'APROBACION_EDICION', 'DESHABILITACION', 'ELIMINACION') or pending_action is null);
 
 create unique index if not exists idx_courses_unique_title
   on public.courses (lower(btrim(title)));
