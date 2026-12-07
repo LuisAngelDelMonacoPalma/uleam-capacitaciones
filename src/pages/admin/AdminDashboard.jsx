@@ -7,6 +7,7 @@ import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { courseCover } from '../../utils/cover';
 import { isCourseCompleted } from '../../utils/progress';
+import { USER_ROLES } from '../../validation/schemas';
 
 const DRAFT_BADGE = {
   BORRADOR: ['bg-gray-100 text-gray-600', 'Borrador'],
@@ -203,6 +204,7 @@ export default function AdminDashboard() {
   const [courseSearch, setCourseSearch] = useState('');
   const [courseFilter, setCourseFilter] = useState('ALL');
   const [userSearch, setUserSearch] = useState('');
+  const [userRoleFilter, setUserRoleFilter] = useState('ALL');
   const [draftSearch, setDraftSearch] = useState('');
   const [profileUserId, setProfileUserId] = useState(null);
   const [showCreateUser, setShowCreateUser] = useState(false);
@@ -226,7 +228,11 @@ export default function AdminDashboard() {
   );
 
   const userText = userSearch.trim().toLowerCase();
-  const filteredUsers = users.filter((user) => user.name.toLowerCase().includes(userText) || user.email.toLowerCase().includes(userText));
+  const filteredUsers = users.filter(
+    (user) =>
+      (userRoleFilter === 'ALL' || user.role === userRoleFilter) &&
+      (user.name.toLowerCase().includes(userText) || user.email.toLowerCase().includes(userText)),
+  );
 
   const myDrafts = courses.filter(
     (course) => course.instructorId === currentUser.id && (course.status === 'BORRADOR' || course.status === 'EN_EDICION'),
@@ -365,6 +371,14 @@ export default function AdminDashboard() {
           <h3 className="text-lg font-bold text-gray-800">Usuarios</h3>
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
             <input type="search" value={userSearch} onChange={(event) => setUserSearch(event.target.value)} placeholder="Buscar usuario..." aria-label="Buscar usuario" className="px-3 py-1.5 border rounded-lg text-sm w-full sm:w-64" />
+            <select value={userRoleFilter} onChange={(event) => setUserRoleFilter(event.target.value)} aria-label="Filtrar por rol" className="px-3 py-1.5 border rounded-lg text-sm bg-white">
+              <option value="ALL">Todos los roles</option>
+              {USER_ROLES.map((role) => (
+                <option key={role.value} value={role.value}>
+                  {role.label}
+                </option>
+              ))}
+            </select>
             <button
               type="button"
               onClick={() => setShowCreateUser(true)}
