@@ -250,11 +250,21 @@ function RecoveryEmailCard({ onBack }) {
 }
 
 function NewPasswordCard({ onDone }) {
-  const { updatePassword } = useApp();
+  const { updatePassword, logout } = useApp();
   const { showToast } = useToast();
   const form = useForm({ password: '', confirm: '' }, newPasswordSchema);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  const handleCancel = async () => {
+    setSaving(true);
+    try {
+      await logout();
+      onDone();
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -313,6 +323,16 @@ function NewPasswordCard({ onDone }) {
           {saving ? 'Guardando...' : 'Cambiar contraseña'}
         </button>
       </form>
+      <div className="text-center">
+        <button
+          type="button"
+          disabled={saving}
+          onClick={handleCancel}
+          className="inline-flex items-center gap-1.5 border bg-white hover:bg-gray-100 disabled:opacity-60 text-gray-700 px-3 py-1.5 rounded-lg text-xs font-bold shadow-sm transition"
+        >
+          <i className="fa-solid fa-arrow-left"></i> Cancelar y volver a inicio de sesión
+        </button>
+      </div>
     </div>
   );
 }

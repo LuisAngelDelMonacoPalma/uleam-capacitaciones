@@ -11,11 +11,11 @@ import ProfileModal from './ProfileModal';
 const navLinkClass = ({ isActive }) => `hover:text-uleam-red ${isActive ? 'text-uleam-red font-bold' : ''}`;
 
 export default function Header() {
-  const { currentUser, notifications, logout } = useApp();
+  const { currentUser, notifications, logout, passwordRecoveryMode } = useApp();
   const navigate = useNavigate();
   const [panel, setPanel] = useState(null); // 'notifications' | 'profile' | 'logout' | null
 
-  if (!currentUser) return null;
+  if (!currentUser || passwordRecoveryMode) return null;
 
   const confirmLogout = async () => {
     setPanel(null);

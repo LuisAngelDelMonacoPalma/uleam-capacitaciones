@@ -4,7 +4,7 @@ import { homePathFor } from '../utils/routes';
 
 // Protege una ruta: espera la restauración de sesión; sin sesión va al login; con otro rol, a su inicio.
 export default function RequireRole({ roles, children }) {
-  const { currentUser, authLoading } = useApp();
+  const { currentUser, authLoading, passwordRecoveryMode } = useApp();
 
   if (authLoading) {
     return (
@@ -15,7 +15,7 @@ export default function RequireRole({ roles, children }) {
     );
   }
 
-  if (!currentUser) return <Navigate to="/login" replace />;
+  if (passwordRecoveryMode || !currentUser) return <Navigate to="/login" replace />;
   if (roles && !roles.includes(currentUser.role)) return <Navigate to={homePathFor(currentUser.role)} replace />;
   return children;
 }

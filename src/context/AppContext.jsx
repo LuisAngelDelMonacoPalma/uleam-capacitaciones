@@ -1,5 +1,5 @@
 /* Estado global de la plataforma conectado a Supabase (Auth + Postgres + Storage). */
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { isSupabaseConfigured, supabase } from '../services/supabase';
 import {
   clearNotificationsForUser,
@@ -26,6 +26,30 @@ import { normalizeName, pickBetterQuizScore } from '../utils/quiz';
 
 const AppContext = createContext(null);
 
+function hasRecoveryUrlParam() {
+  if (typeof window === 'undefined') return false;
+  const hash = window.location.hash || '';
+  const search = window.location.search || '';
+  return /(?:^|[?#&])type=recovery(?:&|$)/.test(hash) || /(?:^|[?&])type=recovery(?:&|$)/.test(search);
+}
+
+// Supabase emite un JWT con amr: [{ method: 'recovery' }] para los enlaces de restablecimiento.
+// Detectarlo evita que recargar la página restaure la sesión temporal como sesión normal.
+function isRecoverySession(session) {
+  const token = session?.access_token;
+  if (!token) return false;
+  try {
+    const base64 = token.split('.')[1]?.replace(/-/g, '+').replace(/_/g, '/');
+    if (!base64) return false;
+    const payload = JSON.parse(atob(base64));
+    return Array.isArray(payload?.amr) && payload.amr.some((entry) => entry?.method === 'recovery');
+  } catch {
+    return false;
+  }
+}
+
+const INITIAL_RECOVERY_IN_URL = hasRecoveryUrlParam();
+
 export function useApp() {
   const context = useContext(AppContext);
   if (!context) throw new Error('useApp debe usarse dentro de <AppProvider>');
@@ -39,7 +63,8 @@ export function AppProvider({ children }) {
   const [notifications, setNotifications] = useState([]);
   const [currentUserId, setCurrentUserId] = useState(null);
   const [authLoading, setAuthLoading] = useState(isSupabaseConfigured);
-  const [passwordRecoveryMode, setPasswordRecoveryMode] = useState(false);
+  const [passwordRecoveryMode, setPasswordRecoveryMode] = useState(INITIAL_RECOVERY_IN_URL);
+  const passwordRecoveryRef = useRef(INITIAL_RECOVERY_IN_URL);
 
   const resetSessionState = useCallback(() => {
     setCurrentUserId(null);
@@ -48,6 +73,12 @@ export function AppProvider({ children }) {
     setEnrollments([]);
     setNotifications([]);
   }, []);
+
+  const enterRecoveryMode = useCallback(() => {
+    passwordRecoveryRef.current = true;
+    setPasswordRecoveryMode(true);
+    resetSessionState();
+  }, [resetSessionState]);
 
   const loadSessionData = useCallback(async (userId) => {
     const profile = await fetchProfile(userId);
@@ -82,7 +113,11 @@ export function AppProvider({ children }) {
       try {
         const { data: { session } } = await supabase.auth.getSession();
         if (active && session?.user?.id) {
-          await loadSessionData(session.user.id);
+          if (passwordRecoveryRef.current || isRecoverySession(session)) {
+            enterRecoveryMode();
+          } else {
+            await loadSessionData(session.user.id);
+          }
         }
       } catch (error) {
         console.warn('No se pudo restaurar la sesión:', error?.message || error);
@@ -96,10 +131,19 @@ export function AppProvider({ children }) {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (!active) return;
       if (event === 'PASSWORD_RECOVERY') {
-        setPasswordRecoveryMode(true);
+        enterRecoveryMode();
+        setAuthLoading(false);
+        return;
       }
       if (event === 'SIGNED_OUT' || !session?.user?.id) {
+        passwordRecoveryRef.current = false;
+        setPasswordRecoveryMode(false);
         resetSessionState();
+        setAuthLoading(false);
+        return;
+      }
+      if (passwordRecoveryRef.current || isRecoverySession(session)) {
+        enterRecoveryMode();
         setAuthLoading(false);
         return;
       }
@@ -114,7 +158,7 @@ export function AppProvider({ children }) {
       active = false;
       subscription.unsubscribe();
     };
-  }, [loadSessionData, resetSessionState]);
+  }, [enterRecoveryMode, loadSessionData, resetSessionState]);
 
   const currentUser = users.find((user) => user.id === currentUserId) ?? null;
   const getCourse = (courseId) => courses.find((course) => course.id === courseId) ?? null;
@@ -126,6 +170,8 @@ export function AppProvider({ children }) {
     if (!isSupabaseConfigured || !supabase) {
       throw new Error('Supabase no está configurado. Agrega tus claves en el archivo .env.');
     }
+    passwordRecoveryRef.current = false;
+    setPasswordRecoveryMode(false);
     const { data, error } = await supabase.auth.signInWithPassword({
       email: emailText.trim(),
       password,
@@ -140,11 +186,12 @@ export function AppProvider({ children }) {
   };
 
   const logout = async () => {
+    passwordRecoveryRef.current = false;
+    setPasswordRecoveryMode(false);
+    resetSessionState();
     if (supabase) {
       await supabase.auth.signOut();
     }
-    setPasswordRecoveryMode(false);
-    resetSessionState();
   };
 
   const sendPasswordReset = async (emailText) => {
@@ -153,7 +200,13 @@ export function AppProvider({ children }) {
     }
     const redirectTo = `${window.location.origin}${window.location.pathname}`;
     const { error } = await supabase.auth.resetPasswordForEmail(emailText.trim(), { redirectTo });
-    if (error) throw new Error(error.message);
+    if (error) {
+      const msg = error.message?.toLowerCase() || '';
+      if (msg.includes('rate limit') || error.status === 429) {
+        throw new Error('Se alcanzó el límite de envío de correos de recuperación. Espera unos minutos e inténtalo de nuevo.');
+      }
+      throw new Error(error.message);
+    }
   };
 
   const updatePassword = async (newPassword) => {
@@ -162,7 +215,6 @@ export function AppProvider({ children }) {
     }
     const { error } = await supabase.auth.updateUser({ password: newPassword });
     if (error) throw new Error(error.message);
-    setPasswordRecoveryMode(false);
     await logout();
   };
 
